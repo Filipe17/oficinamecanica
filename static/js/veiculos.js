@@ -152,6 +152,7 @@
           <div class="stat-mini"><span>${stats.total_pecas}</span><label>Peças trocadas</label></div>
           <div class="stat-mini"><span>${stats.total_servicos}</span><label>Serviços</label></div>
           ${veiculo.quilometragem ? `<div class="stat-mini"><span>${Number(veiculo.quilometragem).toLocaleString("pt-BR")} km</span><label>KM atual</label></div>` : ""}
+          ${stats.km_mes ? `<div class="stat-mini"><span>${Number(stats.km_mes).toLocaleString("pt-BR")} km</span><label>Média por mês</label></div>` : ""}
         </div>`;
 
       if (!os_list.length) {
@@ -234,7 +235,7 @@
 
       const w = window.open("", "_blank");
       w.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8">
-        <title>Histórico — ${veiculo.placa}</title>
+        <title>Histórico — ${veiculo.placa || ""}</title>
         <style>
           body{font-family:Arial,sans-serif;font-size:12px;padding:20px;color:#222}
           h1{font-size:16px;margin:0} h2{font-size:12px;color:#555;font-weight:normal;margin:2px 0 16px}
@@ -249,7 +250,7 @@
         </style>
       </head><body>
         <h1>Histórico do Veículo</h1>
-        <h2>${empresa} — ${veiculo.marca} ${veiculo.modelo} ${veiculo.ano} — Placa: ${veiculo.placa} — ${hoje}</h2>
+        <h2>${empresa} — ${[veiculo.marca, veiculo.modelo, veiculo.ano].filter(Boolean).join(" ")} — Placa: ${veiculo.placa || "—"} — ${hoje}</h2>
         <div class="resumo">
           <div><strong>${stats.total_os}</strong><small>OS realizadas</small></div>
           <div><strong>R$ ${Number(stats.total_gasto).toFixed(2)}</strong><small>Total gasto</small></div>

@@ -275,6 +275,7 @@
         <div class="field col-2"><label>Mensagem</label><textarea name="diagnostico">${ed ? (o.diagnostico || "") : ""}</textarea></div>
         <div class="field col-2"><label>Diagnóstico</label><textarea name="diagnostico_tecnico">${ed ? (o.diagnostico_tecnico || "") : ""}</textarea></div>
         <div class="field"><label>Horas trabalhadas</label><input type="number" step="0.5" name="horas_trabalhadas" value="${ed ? (o.horas_trabalhadas || 0) : 0}"></div>
+        <div class="field"><label>KM de entrada</label><input type="number" min="0" step="1" name="quilometragem" value="${ed && o.quilometragem != null ? o.quilometragem : ""}" placeholder="Hodômetro do veículo"><small class="text-muted" id="os-km-hint"></small></div>
         ${EH_ORC ? `<div class="field"><label>Garantia</label><input name="garantia" value="${ed ? (o.garantia || "") : ""}"></div>` : ""}
       </div>
 
@@ -356,6 +357,16 @@
     const btnSalvar = document.getElementById("os-salvar");
     if (btnSalvar) btnSalvar.onclick = () => salvar(ed ? o.id : null, ed ? o : null);
     api.calc();
+
+    // KM de entrada: mostra o último KM conhecido do veículo escolhido como referência.
+    const selVeic = document.querySelector('#os-form [name="veiculo_id"]');
+    const kmHint = document.getElementById("os-km-hint");
+    const atualizarKmHint = () => {
+      const v = veiculos.find((x) => String(x.id) === String(selVeic?.value));
+      kmHint.textContent = v && v.quilometragem
+        ? `Último registrado: ${Number(v.quilometragem).toLocaleString("pt-BR")} km` : "";
+    };
+    if (selVeic && kmHint) { selVeic.addEventListener("change", atualizarKmHint); atualizarKmHint(); }
 
     // Campo "Peças trocadas": F1 abre a consulta de produtos; Enter/seleção adiciona.
     const pecaBusca = document.getElementById("os-peca-busca");
@@ -616,6 +627,7 @@
       diagnostico: val("diagnostico"),
       diagnostico_tecnico: val("diagnostico_tecnico"),
       horas_trabalhadas: parseFloat(val("horas_trabalhadas")) || 0,
+      quilometragem: parseInt(val("quilometragem"), 10) >= 0 ? parseInt(val("quilometragem"), 10) : null,
       eh_orcamento: EH_ORC,
     };
 
@@ -757,6 +769,7 @@
           <h3>Veículo</h3>
           ${bloco("Modelo", o.veiculo_modelo)}
           ${bloco("Placa", o.veiculo_placa)}
+          ${o.quilometragem != null ? bloco("KM de entrada", Number(o.quilometragem).toLocaleString("pt-BR") + " km") : ""}
           ${o.mecanico_nome ? bloco("Mecânico", o.mecanico_nome) : ""}
         </div>
       </div>

@@ -338,6 +338,24 @@ def detalhe(oid):
     return jsonify(o)
 
 
+def _km(v):
+    """Converte a quilometragem recebida em inteiro >= 0 (ou None se vazia/inválida)."""
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return int(v) if v >= 0 else None
+    # Texto: aceita "45.000" ou "45000 km" — fica só com os dígitos.
+    digitos = "".join(ch for ch in str(v or "") if ch.isdigit())
+    return int(digitos) if digitos else None
+
+
+def _atualizar_km_veiculo(veiculo_id, km):
+    """Leva o KM da OS para o cadastro do veículo, só se for maior que o atual."""
+    if not veiculo_id or not km:
+        return
+    query("UPDATE veiculos SET quilometragem=? "
+          "WHERE id=? AND (quilometragem IS NULL OR quilometragem < ?)",
+          (km, veiculo_id, km), commit=True)
+
+
 @os_bp.route("/api/os", methods=["POST"])
 @login_obrigatorio
 def criar():
@@ -353,20 +371,21 @@ def criar():
         "INSERT INTO ordens_servico (numero, cliente_id, veiculo_id, mecanico_id, "
         "data, previsao, status, problema, diagnostico, diagnostico_tecnico, horas_trabalhadas, garantia, "
         "observacoes, validade, forma_pagamento, condicoes, obs_finais, eh_orcamento, "
-        "desconto, total, criado_em, os_referencia) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "desconto, total, criado_em, os_referencia, quilometragem) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (_proximo_numero(eh_orc), d.get("cliente_id"), d.get("veiculo_id"),
          mecanico_id, d.get("data") or now(), _data_iso(d.get("previsao")),
          d.get("status", "aberta"), d.get("problema"), d.get("diagnostico"), d.get("diagnostico_tecnico"),
          d.get("horas_trabalhadas", 0), d.get("garantia"), d.get("observacoes"),
          d.get("validade"), d.get("forma_pagamento"), d.get("condicoes"),
          d.get("obs_finais"), eh_orc, d.get("desconto", 0), 0, now(),
-         _json.dumps(d.get("os_referencia") or [])),
+         _json.dumps(d.get("os_referencia") or []), _km(d.get("quilometragem"))),
         commit=True,
     )
     oid = res["_lastid"]
     _salvar_itens(oid, d.get("itens", []))
     _recalcular_total(oid)
+    _atualizar_km_veiculo(d.get("veiculo_id"), _km(d.get("quilometragem")))
     registrar_log(session["user_id"], "criar_os", str(oid))
     return jsonify({"ok": True, "id": oid}), 201
 
@@ -384,23 +403,26 @@ def editar(oid):
     for k in ("cliente_id", "veiculo_id", "mecanico_id", "previsao", "problema",
               "diagnostico", "diagnostico_tecnico", "garantia", "observacoes",
               "validade", "forma_pagamento", "condicoes", "obs_finais",
-              "desconto", "horas_trabalhadas"):
+              "desconto", "horas_trabalhadas", "quilometragem"):
         if k not in d:
             d[k] = atual.get(k)
+    d["quilometragem"] = _km(d.get("quilometragem"))
     d["previsao"] = _data_iso(d.get("previsao"))
     d["validade"] = _data_iso(d.get("validade"))
     query(
         "UPDATE ordens_servico SET cliente_id=?, veiculo_id=?, mecanico_id=?, "
         "previsao=?, status=?, problema=?, diagnostico=?, diagnostico_tecnico=?, horas_trabalhadas=?, "
         "garantia=?, observacoes=?, validade=?, forma_pagamento=?, condicoes=?, "
-        "obs_finais=?, desconto=? WHERE id=?",
+        "obs_finais=?, desconto=?, quilometragem=? WHERE id=?",
         (d.get("cliente_id"), d.get("veiculo_id"), d.get("mecanico_id"),
          d.get("previsao"), d.get("status", "aberta"), d.get("problema"),
          d.get("diagnostico"), d.get("diagnostico_tecnico"), d.get("horas_trabalhadas", 0), d.get("garantia"),
          d.get("observacoes"), d.get("validade"), d.get("forma_pagamento"),
-         d.get("condicoes"), d.get("obs_finais"), d.get("desconto", 0), oid),
+         d.get("condicoes"), d.get("obs_finais"), d.get("desconto", 0),
+         d.get("quilometragem"), oid),
         commit=True,
     )
+    _atualizar_km_veiculo(d.get("veiculo_id"), d.get("quilometragem"))
     if "itens" in d:
         query("DELETE FROM os_itens WHERE os_id=?", (oid,), commit=True)
         _salvar_itens(oid, d["itens"])

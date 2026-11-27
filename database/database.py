@@ -676,6 +676,8 @@ def _migrar_colunas():
     _garantir_coluna("ordens_servico", "os_referencia", "TEXT")
     _garantir_coluna("ordens_servico", "orc_finalizado_notif", "INTEGER DEFAULT 0")
     _garantir_coluna("ordens_servico", "retirada_avisada_em", "TEXT")
+    # KM do veículo na entrada da OS (alimenta o histórico do veículo)
+    _garantir_coluna("ordens_servico", "quilometragem", "INTEGER")
     # Campos fiscais do serviço (antes ficavam em api/servicos.py)
     _garantir_coluna("servicos", "codigo_servico", "TEXT")
     _garantir_coluna("servicos", "iss_percentual", "REAL")

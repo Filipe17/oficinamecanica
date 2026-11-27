@@ -107,11 +107,10 @@ def historico_veiculo(vid):
     if not veiculo:
         return jsonify({"erro": "Veículo não encontrado"}), 404
 
-    # Todas as OS do veículo ordenadas por data
-    # Monta SELECT dinâmico — quilometragem pode não existir em OS antigas
+    # Todas as OS do veículo ordenadas por data (OS antigas têm quilometragem NULL)
     os_list = query(
         "SELECT o.id, o.numero, o.data, o.status, o.total, o.problema, "
-        "o.diagnostico, o.horas_trabalhadas, o.garantia, "
+        "o.diagnostico, o.horas_trabalhadas, o.garantia, o.quilometragem, "
         "o.obs_finais, o.mecanico_id, o.eh_orcamento, "
         "u.nome AS mecanico_nome "
         "FROM ordens_servico o "
@@ -119,10 +118,6 @@ def historico_veiculo(vid):
         "WHERE o.veiculo_id=? AND o.eh_orcamento=0 "
         "ORDER BY o.data DESC, o.id DESC",
         (vid,))
-    # Adiciona quilometragem=None para compatibilidade
-    for os in os_list:
-        if "quilometragem" not in os:
-            os["quilometragem"] = None
 
     # Para cada OS, carrega os itens (peças e serviços)
     for os in os_list:
@@ -133,16 +128,31 @@ def historico_veiculo(vid):
         os["pecas"]   = [i for i in itens if i["tipo"] == "produto"]
         os["servicos_realizados"] = [i for i in itens if i["tipo"] == "servico"]
 
-    # Estatísticas gerais
-    total_os       = len(os_list)
-    total_gasto    = sum(float(o.get("total") or 0) for o in os_list)
-    total_pecas    = sum(len(o["pecas"]) for o in os_list)
-    total_servicos = sum(len(o["servicos_realizados"]) for o in os_list)
+    # Estatísticas gerais — OS canceladas aparecem na linha do tempo,
+    # mas não entram nos totais (não houve serviço nem gasto).
+    validas        = [o for o in os_list if o.get("status") != "cancelada"]
+    total_os       = len(validas)
+    total_gasto    = sum(float(o.get("total") or 0) for o in validas)
+    total_pecas    = sum(len(o["pecas"]) for o in validas)
+    total_servicos = sum(len(o["servicos_realizados"]) for o in validas)
 
     # Evolução de quilometragem (só OS com km registrado)
     kms = [{"data": o["data"], "km": o["quilometragem"], "os": o["numero"]}
-           for o in os_list if o.get("quilometragem")]
+           for o in validas if o.get("quilometragem")]
     kms.sort(key=lambda x: x["data"] or "")
+
+    # Média de km rodados por mês entre a primeira e a última leitura
+    km_mes = None
+    if len(kms) >= 2:
+        from datetime import datetime as _dt
+        try:
+            d0 = _dt.fromisoformat(str(kms[0]["data"])[:10])
+            d1 = _dt.fromisoformat(str(kms[-1]["data"])[:10])
+            meses = (d1 - d0).days / 30.44
+            if meses >= 1:
+                km_mes = round((kms[-1]["km"] - kms[0]["km"]) / meses)
+        except ValueError:
+            pass
 
     return jsonify({
         "veiculo": veiculo,
@@ -152,8 +162,9 @@ def historico_veiculo(vid):
             "total_gasto": round(total_gasto, 2),
             "total_pecas": total_pecas,
             "total_servicos": total_servicos,
-            "primeira_os": os_list[-1]["data"] if os_list else None,
-            "ultima_os": os_list[0]["data"] if os_list else None,
+            "primeira_os": validas[-1]["data"] if validas else None,
+            "ultima_os": validas[0]["data"] if validas else None,
+            "km_mes": km_mes,
         },
         "evolucao_km": kms,
     })
