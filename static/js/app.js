@@ -272,7 +272,10 @@ const fmt = {
   },
   data(v) {
     if (!v) return "-";
-    const d = new Date(v.replace(" ", "T"));
+    // "YYYY-MM-DD" puro seria lido como meia-noite UTC e, no Brasil (UTC-3),
+    // apareceria como o dia anterior. Com "T00:00" é lido no horário local.
+    const s = String(v);
+    const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(s) ? s + "T00:00" : s.replace(" ", "T"));
     return isNaN(d) ? v : d.toLocaleDateString("pt-BR");
   },
   dataHora(v) {

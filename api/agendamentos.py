@@ -15,6 +15,11 @@ from api.usuarios import login_obrigatorio, perfil_permitido
 
 agendamentos_bp = Blueprint("agendamentos", __name__)
 
+from datetime import timedelta
+
+# Garantias que vencem dentro deste número de dias aparecem no alerta do Dashboard
+DIAS_ALERTA_GARANTIA = 15
+
 STATUS_VALIDOS = {"agendado", "confirmado", "compareceu", "faltou", "cancelado"}
 
 
@@ -187,15 +192,53 @@ def listar_garantias():
 
     total_vigente = query("SELECT COUNT(*) AS n FROM garantias WHERE status='vigente'",
                           fetchone=True)["n"]
+    limite = (date.today() + timedelta(days=DIAS_ALERTA_GARANTIA)).isoformat()
     vencendo = query(
         "SELECT COUNT(*) AS n FROM garantias WHERE status='vigente' AND data_fim <= ?",
-        (date.today().replace(day=date.today().day).isoformat(),), fetchone=True)["n"]
+        (limite,), fetchone=True)["n"]
 
     return jsonify({
         "dados": lista,
         "total": len(lista),
         "total_vigente": total_vigente,
+        "total_vencendo": vencendo,
+        "dias_alerta": DIAS_ALERTA_GARANTIA,
     })
+
+
+@agendamentos_bp.route("/api/garantias/vencendo", methods=["GET"])
+@login_obrigatorio
+def garantias_vencendo():
+    """
+    Garantias vigentes que vencem nos próximos ?dias= (padrão 15), da mais
+    próxima para a mais distante. Alimenta o alerta do Dashboard.
+    """
+    from datetime import date
+    try:
+        dias = max(1, min(int(request.args.get("dias", DIAS_ALERTA_GARANTIA)), 365))
+    except ValueError:
+        dias = DIAS_ALERTA_GARANTIA
+    hoje = date.today()
+    query("UPDATE garantias SET status='vencida' WHERE data_fim < ? AND status='vigente'",
+          (hoje.isoformat(),), commit=True)
+    lista = query(
+        "SELECT g.id, g.os_id, g.descricao, g.data_fim, "
+        "c.id AS cliente_id, c.nome AS cliente_nome, c.telefone, c.whatsapp, "
+        "v.placa AS veiculo_placa, v.modelo AS veiculo_modelo, v.marca AS veiculo_marca, "
+        "o.numero AS os_numero "
+        "FROM garantias g "
+        "LEFT JOIN clientes c ON c.id=g.cliente_id "
+        "LEFT JOIN veiculos v ON v.id=g.veiculo_id "
+        "LEFT JOIN ordens_servico o ON o.id=g.os_id "
+        "WHERE g.status='vigente' AND g.data_fim >= ? AND g.data_fim <= ? "
+        "ORDER BY g.data_fim",
+        (hoje.isoformat(), (hoje + timedelta(days=dias)).isoformat()))
+    for g in lista:
+        try:
+            g["dias_restantes"] = (date.fromisoformat(str(g["data_fim"])[:10]) - hoje).days
+        except ValueError:
+            g["dias_restantes"] = None
+    return jsonify({"dados": lista, "dias": dias})
 
 
 @agendamentos_bp.route("/api/garantias/<int:gid>/acionar", methods=["POST"])

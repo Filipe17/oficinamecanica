@@ -220,4 +220,57 @@
     }
   } catch(_) {}
 
+  // Card de garantias vencendo (some sozinho se não houver nenhuma ou se o
+  // perfil não tiver acesso ao módulo — a API responde 403 e cai no catch).
+  try {
+    const r = await API.get("/api/garantias/vencendo");
+    const lista = r.dados || [];
+    if (lista.length) {
+      const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (ch) =>
+        ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
+      const empresa = (Layout.config || {}).empresa_nome || "Oficina";
+      const urgentes = lista.filter((g) => g.dias_restantes <= 7).length;
+
+      const renderLinha = (g) => {
+        const zap = String(g.whatsapp || g.telefone || "").replace(/\D/g, "");
+        const veiculo = [g.veiculo_marca, g.veiculo_modelo, g.veiculo_placa].filter(Boolean).join(" ");
+        const quando = g.dias_restantes === 0 ? "vence hoje" : `vence em ${g.dias_restantes} dia(s)`;
+        const cor = g.dias_restantes <= 7 ? "#ef4444" : "#f59e0b";
+        const msg = encodeURIComponent(
+          `Olá ${(g.cliente_nome || "").split(" ")[0]}! Aqui é da ${empresa}. ` +
+          `A garantia do serviço${veiculo ? ` no seu ${veiculo}` : ""} (OS ${g.os_numero || g.os_id}) ` +
+          `${g.dias_restantes === 0 ? "vence hoje" : `vence em ${fmt.data(g.data_fim)}`}. ` +
+          `Se notou qualquer problema, traga o veículo para avaliarmos ainda dentro da garantia!`
+        );
+        return `<div style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;
+          padding:.45rem 0;border-bottom:1px solid var(--border,#eee)">
+          <div style="min-width:0">
+            <strong>${esc(g.cliente_nome || "—")}</strong>
+            <span style="font-size:.75rem;color:var(--text-muted);margin-left:6px">
+              ${esc(veiculo || "—")} · OS ${esc(g.os_numero || g.os_id)}${g.descricao ? ` · ${esc(g.descricao)}` : ""}
+            </span>
+            <div style="font-size:.75rem;font-weight:600;color:${cor}">${quando} (${fmt.data(g.data_fim)})</div>
+          </div>
+          ${zap ? `<a class="icon-btn btn--sm" title="Avisar no WhatsApp" target="_blank"
+              href="https://wa.me/55${zap}?text=${msg}"><i class="fa-brands fa-whatsapp" style="color:#25d366"></i></a>` : ""}
+        </div>`;
+      };
+
+      const card = document.createElement("div");
+      card.className = "card";
+      card.style.cssText = "border-left:4px solid #ef4444;margin-bottom:1rem";
+      card.innerHTML = `
+        <div class="card__head" style="display:flex;align-items:center;gap:.5rem">
+          <i class="fa-solid fa-shield-halved" style="color:#ef4444"></i>
+          Garantias vencendo nos próximos ${r.dias} dias
+          ${urgentes ? `<span class="badge badge--danger" style="margin-left:auto">${urgentes} em até 7 dias</span>` : ""}
+          <a href="/garantias" class="btn btn--sm btn--ghost" style="${urgentes ? "" : "margin-left:auto"}">Ver todas</a>
+        </div>
+        <div class="card__body">${lista.map(renderLinha).join("")}</div>`;
+
+      const primeiro = document.querySelector(".card");
+      if (primeiro) primeiro.parentElement.insertBefore(card, primeiro);
+    }
+  } catch(_) {}
+
 })();

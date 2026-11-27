@@ -60,6 +60,13 @@
             <div class="stat__value">${r.total_vigente}</div>
             <div class="stat__label">Vigentes</div>
           </div>
+        </div>
+        <div class="stat stat--warning">
+          <div class="stat__icon"><i class="fa-solid fa-triangle-exclamation"></i></div>
+          <div class="stat__body">
+            <div class="stat__value">${r.total_vencendo ?? 0}</div>
+            <div class="stat__label">Vencendo em ${r.dias_alerta ?? 15} dias</div>
+          </div>
         </div>`;
 
       if (!_lista.length) {

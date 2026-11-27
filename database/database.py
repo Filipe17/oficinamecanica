@@ -539,6 +539,20 @@ def init_db():
             os_id INTEGER,                    -- OS gerada a partir do agendamento (quando houver)
             criado_em TEXT
         )""",
+        # ---------------- Garantias (geradas ao finalizar OS com prazo) ----------------
+        f"""CREATE TABLE IF NOT EXISTS garantias (
+            id {pk},
+            os_id INTEGER REFERENCES ordens_servico(id),
+            cliente_id INTEGER REFERENCES clientes(id),
+            veiculo_id INTEGER REFERENCES veiculos(id),
+            descricao TEXT,                   -- texto da garantia (ex.: "3 meses")
+            data_inicio TEXT,                 -- YYYY-MM-DD
+            data_fim TEXT,                    -- YYYY-MM-DD
+            dias_garantia INTEGER,
+            status TEXT DEFAULT 'vigente',    -- vigente, vencida, acionada
+            obs TEXT,
+            criado_em TEXT
+        )""",
         # ---------------- Taxas de cartão (maquininha) ----------------
         f"""CREATE TABLE IF NOT EXISTS taxas_cartao (
             id {pk},
@@ -678,6 +692,9 @@ def _migrar_colunas():
     _garantir_coluna("ordens_servico", "retirada_avisada_em", "TEXT")
     # KM do veículo na entrada da OS (alimenta o histórico do veículo)
     _garantir_coluna("ordens_servico", "quilometragem", "INTEGER")
+    # Bancos em produção podem ter a tabela de garantias criada à mão: garante as colunas usadas
+    _garantir_coluna("garantias", "dias_garantia", "INTEGER")
+    _garantir_coluna("garantias", "obs", "TEXT")
     # Campos fiscais do serviço (antes ficavam em api/servicos.py)
     _garantir_coluna("servicos", "codigo_servico", "TEXT")
     _garantir_coluna("servicos", "iss_percentual", "REAL")
