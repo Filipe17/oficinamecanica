@@ -1,39 +1,52 @@
 # DevSystem PRIME — Melhorias Futuras
 
+*Status revisado em 27/11/2026 comparando com o código.*
+
+**Legenda:** ✅ pronto · 🟨 parcial (o que falta está descrito) · ⬜ não iniciado
+
+---
+
 ## 🔴 Alta Prioridade
 *Funcionalidades mais pedidas por clientes de oficina*
 
-1. **Histórico completo do veículo** — timeline de todas as OS, peças trocadas, quilometragem e serviços realizados
-2. **Controle de garantia** — alerta automático quando a garantia de um serviço vencer
-3. **OS de retorno por garantia** — vincula automaticamente à OS original
-4. **Foto do veículo na entrada** — registro de danos e arranhões antes do serviço
-5. **Aniversário do cliente** — envio automático de mensagem no dia
-6. **Histórico de comunicações** — registra todas as interações com o cliente (ligações, WhatsApp, email)
+1. ✅ **Histórico completo do veículo** — Veículos → botão *Histórico*: linha do tempo das OS, peças, serviços, KM de entrada de cada OS, média de km/mês e impressão.
+2. 🟨 **Controle de garantia** — tela *Garantias* lista vigentes/vencidas com contagem de dias e marca as vencidas sozinha.
+   *Falta:* alerta ativo (dashboard/aviso) quando uma garantia estiver para vencer.
+3. ✅ **OS de retorno por garantia** — botão *OS Retorno* na OS finalizada cria nova OS vinculada à original e à garantia.
+4. ✅ **Foto do veículo na entrada** — botão *Fotos* na OS (registro de danos com descrição).
+5. 🟨 **Aniversário do cliente** — data de nascimento no cadastro e card de aniversariantes da semana no Dashboard.
+   *Falta:* envio automático da mensagem no dia (hoje o envio é manual).
+6. ✅ **Histórico de comunicações** — Clientes → *Histórico*: registro de ligações, WhatsApp, email e visitas.
 
 ---
 
 ## 🟡 Média Prioridade
 
-7. **Fluxo de caixa projetado** — receitas e despesas futuras por data de vencimento
-8. **Conta corrente do cliente** — saldo a favor quando paga a mais
-9. **Comissão sobre recebimento** — além da comissão na finalização da OS
-10. **Conciliação bancária** — comparar extrato do banco com o financeiro do sistema
-11. **Programa de fidelidade** — pontos por serviço
-12. **Filtro Kanban por mecânico** — cada mecânico vê só suas OS no quadro
+7. ⬜ **Fluxo de caixa projetado** — o fluxo atual mostra só o realizado (pagos + PDV); falta projetar receitas e despesas futuras por vencimento.
+8. ⬜ **Conta corrente do cliente** — saldo a favor quando paga a mais.
+9. ⬜ **Comissão sobre recebimento** — hoje a comissão é gerada só na finalização da OS.
+10. ⬜ **Conciliação bancária** — comparar extrato do banco (OFX) com o financeiro do sistema.
+11. ⬜ **Programa de fidelidade** — pontos por serviço.
+12. 🟨 **Filtro Kanban por mecânico** — o mecânico já vê só as próprias OS (lista e Kanban).
+    *Falta:* filtro por mecânico para administrador/gerente.
 
 ---
 
 ## 🟢 Baixa Prioridade
 *Implementar quando o cliente pedir*
 
-13. **Boletos** — integração bancária (Sicoob, Bradesco, Itaú etc)
-14. **NF-e / NFS-e** — emissão de nota fiscal (precisa de provedor SEFAZ)
-15. **Contabilidade / SPED** — arquivo para o contador (formato depende do cliente)
-16. **Assinatura digital** — cliente assina o recibo digitalmente no celular
-17. **App mobile (PWA)** — instalar no celular do mecânico
-18. **Notificações em tempo real** — OS chegou, agendamento confirmado
-19. **Controle de filiais** — painel consolidado (quando tiver cliente com filiais)
-20. **Integração WhatsApp Business API** — envio automático de status da OS
+13. 🟨 **Boletos** — módulo pronto e agnóstico de provedor (gera boleto a partir da conta a receber, baixa via webhook).
+    *Falta:* adaptador real do provedor escolhido (Asaas, Efí, Cora, banco…); hoje roda simulado.
+14. 🟨 **NF-e / NFS-e** — tela de notas e módulo pronto, agnóstico de gateway.
+    *Falta:* adaptador real do gateway (Focus NFe, PlugNotas…) e certificado; hoje roda simulado.
+15. ⬜ **Contabilidade / SPED** — arquivo para o contador (formato depende do cliente).
+16. ⬜ **Assinatura digital** — cliente assina o recibo no celular (hoje só há linha de assinatura na impressão).
+17. ⬜ **App mobile (PWA)** — instalar no celular do mecânico (falta manifest e service worker).
+18. 🟨 **Notificações em tempo real** — avisos por consulta a cada 30s (orçamento aprovado, diagnóstico pendente, orçamento finalizado).
+    *Falta:* outros eventos (OS chegou, agendamento confirmado) e push no navegador/celular.
+19. ⬜ **Controle de filiais** — painel consolidado (quando tiver cliente com filiais).
+20. 🟨 **Integração WhatsApp** — mensagens prontas abrem o WhatsApp (wa.me/Web) em várias telas: OS, cobranças, NPS, lembretes, agendamentos.
+    *Falta:* WhatsApp Business API para envio automático, sem clique.
 
 ---
 
