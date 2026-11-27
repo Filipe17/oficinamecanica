@@ -399,22 +399,44 @@
           </div>
           <div class="field"><label>Valor a pagar agora</label><input type="number" step="0.01" name="valor_pago" value="${rest.toFixed(2)}"></div>
           <div class="field"><label>Forma</label><select name="forma_pagamento">
-            ${FORMAS.map((x) => `<option value="${x}" ${f.forma_pagamento === x ? "selected" : ""}>${x}</option>`).join("")}</select></div>
-          <div class="field col-2"><small class="muted">Pagar menos que o restante registra baixa parcial; o saldo continua em aberto.</small></div>
+            ${FORMAS.map((x) => `<option value="${x}" ${f.forma_pagamento === x ? "selected" : ""}>${x}</option>`).join("")}
+            ${tipo === "receber" && num(f.saldo_cliente) > 0
+              ? `<option value="saldo_cliente">saldo do cliente (${fmt.moeda(f.saldo_cliente)})</option>` : ""}</select></div>
+          <div class="field col-2"><small class="muted" id="baixa-dica">Pagar menos que o restante registra baixa parcial; o saldo continua em aberto.
+            ${tipo === "receber" && f.cliente_id ? "Pagar a mais guarda o excedente como saldo a favor do cliente." : ""}</small></div>
         </div>`,
         `<button class="btn btn--ghost" onclick="Modal.fechar()">Cancelar</button>
          <button class="btn btn--success" id="baixa-ok"><i class="fa-solid fa-check-double"></i> Confirmar baixa</button>`);
+      // O formulário é uma <div>: os campos são lidos por querySelector
+      const campo = (n) => document.querySelector(`#baixa-form [name="${n}"]`);
+      const dica = document.getElementById("baixa-dica");
+      const dicaPadrao = dica.innerHTML;
+      const atualizarDica = () => {
+        const vp = parseFloat(campo("valor_pago").value) || 0;
+        const usaSaldo = campo("forma_pagamento").value === "saldo_cliente";
+        if (usaSaldo && vp > Math.min(rest, num(f.saldo_cliente)) + 0.009) {
+          dica.innerHTML = `<span style="color:var(--danger,#ef4444)">Com saldo do cliente, use no máximo ${fmt.moeda(Math.min(rest, num(f.saldo_cliente)))}.</span>`;
+        } else if (!usaSaldo && tipo === "receber" && f.cliente_id && vp > rest + 0.009) {
+          dica.innerHTML = `<span style="color:var(--success,#16a34a)"><i class="fa-solid fa-wallet"></i> ${fmt.moeda(vp - rest)} a mais vão para o saldo a favor do cliente.</span>`;
+        } else dica.innerHTML = dicaPadrao;
+      };
+      campo("valor_pago").addEventListener("input", atualizarDica);
+      campo("forma_pagamento").addEventListener("change", () => {
+        if (campo("forma_pagamento").value === "saldo_cliente")
+          campo("valor_pago").value = Math.min(rest, num(f.saldo_cliente)).toFixed(2);
+        atualizarDica();
+      });
       document.getElementById("baixa-ok").onclick = async () => {
-        const form = document.getElementById("baixa-form");
-        const vp = parseFloat(form.valor_pago.value) || rest;
+        const vp = parseFloat(campo("valor_pago").value) || rest;
         try {
           const r = await API.post(`/api/financeiro/${id}/baixar`, {
             valor_pago: vp,
-            forma_pagamento: form.forma_pagamento.value,
+            forma_pagamento: campo("forma_pagamento").value,
           });
-          toast(r.status === "parcial"
+          toast((r.status === "parcial"
             ? `Baixa parcial — restam ${fmt.moeda(r.restante)}`
-            : "Lançamento quitado");
+            : "Lançamento quitado")
+            + (r.credito_gerado > 0 ? ` · ${fmt.moeda(r.credito_gerado)} viraram saldo do cliente` : ""));
           Modal.fechar(); carregar();
         } catch (e) { toast(e.message, "error"); }
       };

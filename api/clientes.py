@@ -52,6 +52,15 @@ def listar():
             c["saldo_devedor"] = round(float(r["saldo"] or 0), 2)
         else:
             c["saldo_devedor"] = None
+    # Saldo a favor (conta corrente) dos clientes desta página
+    if lista:
+        ids = [c["id"] for c in lista]
+        saldos = {r["cliente_id"]: round(float(r["s"] or 0), 2) for r in query(
+            "SELECT cliente_id, SUM(CASE WHEN tipo='credito' THEN valor ELSE -valor END) AS s "
+            f"FROM clientes_conta WHERE cliente_id IN ({','.join('?' * len(ids))}) GROUP BY cliente_id",
+            ids)}
+        for c in lista:
+            c["saldo_conta"] = saldos.get(c["id"], 0.0)
     return jsonify({
         "dados": lista,
         "total": total,

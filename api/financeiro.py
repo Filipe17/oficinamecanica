@@ -62,6 +62,13 @@ def listar():
         "pago": sum(x["valor_pago"] or 0 for x in lista if x["status"] in ("pago", "parcial")),
         "atrasado": sum(falta(x) for x in lista if x["status"] == "atrasado"),
     }
+    # Saldo a favor dos clientes da lista (para a tela de baixa oferecer o uso)
+    if tipo == "receber":
+        saldos = {r["cliente_id"]: round(float(r["s"] or 0), 2) for r in query(
+            "SELECT cliente_id, SUM(CASE WHEN tipo='credito' THEN valor ELSE -valor END) AS s "
+            "FROM clientes_conta GROUP BY cliente_id")}
+        for x in lista:
+            x["saldo_cliente"] = saldos.get(x.get("cliente_id"), 0.0)
     return jsonify({"dados": lista, "totais": totais})
 
 
@@ -168,6 +175,27 @@ def baixar(fid):
     if valor_baixa <= 0:
         return jsonify({"erro": "Valor da baixa deve ser maior que zero"}), 400
 
+    # Conta corrente do cliente: pagar com o saldo a favor, ou guardar o que
+    # foi pago a mais como saldo (antes o excedente sumia em valor_pago).
+    from api import conta_cliente
+    forma = d.get("forma_pagamento", reg["forma_pagamento"])
+    eh_cliente = reg["tipo"] == "receber" and reg.get("cliente_id")
+    excedente = 0.0
+    if forma == "saldo_cliente":
+        if not eh_cliente:
+            return jsonify({"erro": "Saldo do cliente só pode pagar contas a receber de um cliente"}), 400
+        if valor_baixa > restante + 0.01:
+            return jsonify({"erro": f"Com saldo do cliente, pague no máximo o restante (R$ {restante:.2f})"}), 400
+        try:
+            conta_cliente.lancar(reg["cliente_id"], "debito", valor_baixa,
+                                 f"Pagamento de {reg['descricao'] or 'conta'} (#{fid})",
+                                 "uso_financeiro", session.get("user_id"), financeiro_id=fid)
+        except ValueError as e:
+            return jsonify({"erro": str(e)}), 400
+    elif eh_cliente and valor_baixa > restante + 0.01:
+        excedente = round(valor_baixa - restante, 2)
+        valor_baixa = restante
+
     acumulado = ja_pago + valor_baixa
     # Tolerância de 1 centavo para evitar sobra por arredondamento.
     quitado = acumulado >= (total_devido - 0.01)
@@ -176,10 +204,13 @@ def baixar(fid):
     query(
         "UPDATE financeiro SET status=?, valor_pago=?, pago_em=?, "
         "forma_pagamento=? WHERE id=?",
-        (novo_status, round(acumulado, 2), now(),
-         d.get("forma_pagamento", reg["forma_pagamento"]), fid),
+        (novo_status, round(acumulado, 2), now(), forma, fid),
         commit=True,
     )
+    if excedente > 0:
+        conta_cliente.lancar(reg["cliente_id"], "credito", excedente,
+                             f"Pago a mais em {reg['descricao'] or 'conta'} (#{fid})",
+                             "baixa", session.get("user_id"), financeiro_id=fid)
     # Conta de OS/orçamento quitada aqui (e não no Caixa): marca a OS como paga
     # e libera as comissões, igual ao recebimento pelo Caixa
     if quitado and reg["tipo"] == "receber" and reg.get("os_id"):
@@ -193,6 +224,8 @@ def baixar(fid):
         "total_devido": round(total_devido, 2),
         "pago_acumulado": round(acumulado, 2),
         "restante": round(max(total_devido - acumulado, 0), 2),
+        "credito_gerado": excedente,
+        "saldo_cliente": conta_cliente.saldo(reg.get("cliente_id")) if eh_cliente else None,
     })
 
 

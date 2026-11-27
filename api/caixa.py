@@ -25,10 +25,12 @@ from api.configuracoes import obter_config
 
 caixa_bp = Blueprint("caixa", __name__)
 
-FORMAS = ("dinheiro", "pix", "debito", "credito", "transferencia", "outros")
+# "saldo" = saldo a favor do cliente (conta corrente): não entra dinheiro no caixa,
+# então não gera movimento em caixa_mov — só debita a conta do cliente.
+FORMAS = ("dinheiro", "pix", "debito", "credito", "transferencia", "outros", "saldo")
 ROTULO_FORMA = {"dinheiro": "Dinheiro", "pix": "Pix", "debito": "Cartão de débito",
                 "credito": "Cartão de crédito", "transferencia": "Transferência",
-                "outros": "Outros"}
+                "outros": "Outros", "saldo": "Saldo do cliente"}
 PERFIS_ESTORNO = ("administrador", "gerente")
 TOKEN_VALIDADE = 60 * 60 * 12  # 12 horas
 
@@ -321,6 +323,8 @@ def detalhe_cobranca(fid):
         "ja_pago": round(float(c.get("valor_pago") or 0), 2),
         "total": _restante(c),
     }
+    from api.conta_cliente import saldo as _saldo_cliente
+    c["saldo_cliente"] = _saldo_cliente(c.get("cliente_id"))
     return jsonify(c)
 
 
@@ -405,6 +409,8 @@ def receber(fid):
             pct = float(t["percentual"]) if t else 0.0
             item["taxa"] = pct
             item["valor_liquido"] = round(valor - valor * pct / 100, 2)
+        elif forma == "saldo" and not fin["cliente_id"]:
+            return jsonify({"erro": "Esta cobrança não tem cliente para usar saldo"}), 400
         formas.append(item)
         soma += valor
 
@@ -412,6 +418,11 @@ def receber(fid):
     if abs(soma - total) > 0.009:
         return jsonify({"erro": f"A soma das formas (R$ {soma:.2f}) deve ser igual ao total "
                                 f"(R$ {total:.2f})"}), 400
+    from api import conta_cliente
+    usa_saldo = round(sum(f["valor"] for f in formas if f["forma"] == "saldo"), 2)
+    if usa_saldo and usa_saldo > conta_cliente.saldo(fin["cliente_id"]) + 0.009:
+        return jsonify({"erro": f"Saldo do cliente insuficiente (disponível R$ "
+                                f"{conta_cliente.saldo(fin['cliente_id']):.2f})"}), 400
 
     # "Trava" a cobrança: só um recebimento vence (evita duplo clique / 2 caixas).
     ja_pago = float(fin["valor_pago"] or 0)
@@ -444,10 +455,15 @@ def receber(fid):
               "VALUES (?,?,?,?,?,?,?,?,?,?)",
               (pid, f["forma"], f["valor"], f["valor_recebido"], f["parcelas"], f["bandeira"],
                f["taxa"], f["valor_liquido"], f["confirmado_por"], f["observacao"]), commit=True)
+        if f["forma"] == "saldo":
+            continue  # não entra dinheiro no caixa
         query("INSERT INTO caixa_mov (caixa_id, tipo, valor, motivo, forma_pagamento, "
               "pagamento_id, usuario_id, criado_em) VALUES (?,?,?,?,?,?,?,?)",
               (caixa["id"], "recebimento", f["valor"], f"Recebimento {ref}", f["forma"],
                pid, uid, momento), commit=True)
+    if usa_saldo:
+        conta_cliente.lancar(fin["cliente_id"], "debito", usa_saldo, f"Pagamento de {ref} no Caixa",
+                             "uso_caixa", uid, financeiro_id=fid, pagamento_id=pid)
 
     # Situação financeira da OS/orçamento e das OS vinculadas a ele
     # (também libera as comissões, quando configuradas para o recebimento)
@@ -574,10 +590,17 @@ def estornar(pid):
                    fetchone=True) if p["os_id"] else None
     ref = (os_num or {}).get("numero") or f"pagamento {pid}"
     for f in formas:
+        if f["forma"] == "saldo":
+            continue  # parte paga com saldo volta para a conta do cliente (abaixo)
         query("INSERT INTO caixa_mov (caixa_id, tipo, valor, motivo, forma_pagamento, "
               "pagamento_id, usuario_id, criado_em) VALUES (?,?,?,?,?,?,?,?)",
               (caixa["id"], "estorno", f["valor"], f"Estorno {ref}: {motivo}", f["forma"],
                pid, uid, momento), commit=True)
+    devolver_saldo = round(sum(float(f["valor"] or 0) for f in formas if f["forma"] == "saldo"), 2)
+    if devolver_saldo and p.get("cliente_id"):
+        from api import conta_cliente
+        conta_cliente.lancar(p["cliente_id"], "credito", devolver_saldo, f"Estorno de {ref}: {motivo}",
+                             "estorno_caixa", uid, financeiro_id=p["financeiro_id"], pagamento_id=pid)
     if p["financeiro_id"]:
         fin = query("SELECT valor_pago FROM financeiro WHERE id=?", (p["financeiro_id"],), fetchone=True)
         restante_pago = round(max(float((fin or {}).get("valor_pago") or 0) - float(p["valor_total"]), 0), 2)

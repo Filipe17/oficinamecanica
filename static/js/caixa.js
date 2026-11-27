@@ -263,6 +263,7 @@ function debounce(fn, ms = 350) {
     { id: "credito", nome: "Cartão de crédito", icone: "fa-credit-card" },
     { id: "transferencia", nome: "Transferência", icone: "fa-building-columns" },
     { id: "outros", nome: "Outros", icone: "fa-ellipsis" },
+    { id: "saldo", nome: "Saldo do cliente", icone: "fa-wallet" },
   ];
   const nomeForma = (id) => (FORMAS.find((f) => f.id === id) || { nome: id || "-" }).nome;
   const iconeForma = (id) => {
@@ -540,6 +541,7 @@ function debounce(fn, ms = 350) {
     try { c = await API.get(`/api/caixa/receber/${fid}`); }
     catch (e) { toast(e.message, "error"); return; }
     const total = c.resumo.total;
+    const saldoCliente = num(c.saldo_cliente);   // saldo a favor (conta corrente)
     const linhas = [];          // formas escolhidas
     const nfceAtiva = Layout.config?.nfce_ativo === "1";
     const veiculo = [c.veiculo_marca, c.veiculo_modelo].filter(Boolean).join(" ");
@@ -558,9 +560,11 @@ function debounce(fn, ms = 350) {
 
           <div class="rc-tit">Forma de pagamento <small>clique em mais de uma para pagamento misto</small></div>
           <div class="rc-formas">
-            ${FORMAS.map((f) => `<button type="button" class="rc-forma" data-forma="${f.id}">
+            ${FORMAS.filter((f) => f.id !== "saldo" || saldoCliente > 0).map((f) => `<button type="button" class="rc-forma" data-forma="${f.id}">
               <i class="${iconeForma(f.id)}"></i><span>${f.nome}</span></button>`).join("")}
           </div>
+          ${saldoCliente > 0 ? `<p class="text-muted" style="font-size:.8rem;margin:.25rem 0 0">
+            <i class="fa-solid fa-wallet"></i> Este cliente tem <b>${money(saldoCliente)}</b> de saldo a favor.</p>` : ""}
           <div id="rc-linhas"></div>
 
           <div class="rc-tit">Documento fiscal</div>
@@ -594,8 +598,10 @@ function debounce(fn, ms = 350) {
 
     const restante = () => Math.round((total - linhas.reduce((s, l) => s + num(l.valor), 0)) * 100) / 100;
 
+    const saldoEmUso = () => linhas.filter((l) => l.forma === "saldo").reduce((s, l) => s + num(l.valor), 0);
     function addForma(forma) {
-      const falta = Math.max(restante(), 0);
+      let falta = Math.max(restante(), 0);
+      if (forma === "saldo") falta = Math.min(falta, Math.max(saldoCliente - saldoEmUso(), 0));
       linhas.push({ forma, valor: falta || 0, valor_recebido: "", parcelas: 1, bandeira: "", confirmado: false, observacao: "" });
       pintarLinhas();
     }
@@ -630,6 +636,8 @@ function debounce(fn, ms = 350) {
                 ${Array.from({ length: 12 }, (_, k) => k + 1).map((p) =>
                   `<option value="${p}" ${Number(l.parcelas) === p ? "selected" : ""}>${p}x de ${money(num(l.valor) / p)}</option>`).join("")}
               </select></label>` : ""}`;
+        } else if (l.forma === "saldo") {
+          extra = `<div class="rc-troco"><span>Disponível</span><b>${money(saldoCliente)}</b></div>`;
         } else {
           extra = `<label class="cx-f rc-grow"><span>Observação</span>
             <input data-i="${i}" data-c="observacao" value="${esc(l.observacao)}" placeholder="Ex.: cheque, vale…"></label>`;
@@ -671,6 +679,7 @@ function debounce(fn, ms = 350) {
         if ((l.forma === "pix" || l.forma === "transferencia") && !l.confirmado)
           return `${nomeForma(l.forma)} aguardando confirmação`;
       }
+      if (saldoEmUso() > saldoCliente + 0.009) return `Saldo do cliente insuficiente (disponível ${money(saldoCliente)})`;
       const r = restante();
       if (r > 0.009) return `Faltam ${money(r)}`;
       if (r < -0.009) return `Valor informado passa ${money(-r)} do total`;

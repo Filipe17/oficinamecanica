@@ -553,6 +553,19 @@ def init_db():
             obs TEXT,
             criado_em TEXT
         )""",
+        # ---------------- Conta corrente do cliente (saldo a favor) ----------------
+        f"""CREATE TABLE IF NOT EXISTS clientes_conta (
+            id {pk},
+            cliente_id INTEGER NOT NULL REFERENCES clientes(id),
+            tipo TEXT NOT NULL,               -- credito (aumenta o saldo) | debito (usa o saldo)
+            valor REAL NOT NULL,              -- sempre positivo
+            descricao TEXT,
+            origem TEXT,                      -- manual, baixa, uso_financeiro, uso_caixa, estorno_caixa
+            financeiro_id INTEGER,            -- lançamento do financeiro relacionado
+            pagamento_id INTEGER,             -- pagamento do caixa relacionado
+            usuario_id INTEGER,
+            criado_em TEXT
+        )""",
         # ---------------- Taxas de cartão (maquininha) ----------------
         f"""CREATE TABLE IF NOT EXISTS taxas_cartao (
             id {pk},

@@ -27,6 +27,11 @@
             onclick="event.stopPropagation();window.__com.abrir(${row.id},'${(row.nome||'').replace(/'/g,"\'")}')">
             <i class="fa-solid fa-comments"></i>
           </button>` },
+      { chave: "saldo_conta", titulo: "Saldo a favor", render: (v, row) =>
+          `<button class="btn btn--sm ${Number(v) > 0 ? "btn--outline" : "btn--ghost"}" title="Conta corrente do cliente"
+            onclick="event.stopPropagation();window.__conta.abrir(${row.id},'${(row.nome||'').replace(/'/g,"\\'")}')">
+            <i class="fa-solid fa-wallet"></i> ${Number(v) > 0 ? `<b style="color:var(--success,#16a34a)">${fmt.moeda(v)}</b>` : "—"}
+          </button>` },
       { chave: "limite_credito", titulo: "Limite / Saldo", render: (v, row) => {
           const limite = Number(v || 0);
           if (!limite) return `<span style="color:var(--text-muted);font-size:.8rem">—</span>`;
@@ -191,6 +196,72 @@
         toast("Registro excluído");
         this._carregar(clienteId);
       } catch(e) { toast(e.message, "error"); }
+    },
+  };
+
+  // -----------------------------------------------------------------------
+  // Conta corrente do cliente (saldo a favor)
+  // -----------------------------------------------------------------------
+  const escC = (s) => String(s ?? "").replace(/[&<>"']/g, (ch) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
+  const podeLancarConta = ["administrador", "gerente", "financeiro"].includes(Layout.usuario?.perfil);
+
+  window.__conta = {
+    async abrir(cid, nome) {
+      Modal.abrir(`<i class="fa-solid fa-wallet"></i> Conta corrente — ${escC(nome)}`,
+        `<div id="conta-body"><div class="loading"><i class="fa-solid fa-spinner spin"></i></div></div>`,
+        `<button class="btn btn--ghost" onclick="Modal.fechar();window.__recarregar()">Fechar</button>`, true);
+      this._carregar(cid);
+    },
+
+    async _carregar(cid) {
+      const body = document.getElementById("conta-body");
+      try {
+        const r = await API.get(`/api/clientes/${cid}/conta`);
+        const movs = r.movimentos || [];
+        body.innerHTML = `
+          <div class="stat-grid" style="margin-bottom:1rem">
+            <div class="stat ${r.saldo > 0 ? "stat--success" : "stat--info"}"><div class="stat__icon"><i class="fa-solid fa-wallet"></i></div>
+              <div class="stat__body"><div class="stat__value">${fmt.moeda(r.saldo)}</div><div class="stat__label">Saldo a favor</div></div></div>
+          </div>
+          <p class="muted" style="font-size:.8rem;margin:0 0 1rem">O saldo pode ser usado como forma de pagamento no Caixa e na baixa do Financeiro.
+            Valores pagos a mais numa baixa do Financeiro entram aqui automaticamente.</p>
+          ${podeLancarConta ? `
+          <div class="form-grid" id="conta-form" style="margin-bottom:1rem;align-items:end">
+            <div class="field"><label>Tipo</label><select name="tipo">
+              <option value="credito">Crédito (aumenta o saldo)</option>
+              <option value="debito">Débito (usa/reduz o saldo)</option></select></div>
+            <div class="field"><label>Valor (R$)</label><input type="number" step="0.01" min="0.01" name="valor"></div>
+            <div class="field col-2"><label>Motivo</label><input name="descricao" placeholder="Ex.: devolução de peça não utilizada"></div>
+            <div class="field"><button class="btn btn--primary" id="conta-lancar"><i class="fa-solid fa-plus"></i> Lançar</button></div>
+          </div>` : ""}
+          ${movs.length ? `<div class="table-wrap"><table class="data">
+            <thead><tr><th>Data</th><th>Origem</th><th>Descrição</th><th>Usuário</th><th class="text-right">Valor</th></tr></thead>
+            <tbody>${movs.map((m) => `<tr>
+              <td>${fmt.dataHora(m.criado_em)}</td>
+              <td><small>${escC(m.origem_rotulo)}</small></td>
+              <td>${escC(m.descricao || "-")}</td>
+              <td><small>${escC(m.usuario_nome || "sistema")}</small></td>
+              <td class="text-right" style="color:${m.tipo === "credito" ? "var(--success,#16a34a)" : "var(--danger,#ef4444)"}">
+                ${m.tipo === "credito" ? "+" : "−"} ${fmt.moeda(m.valor)}</td></tr>`).join("")}
+            </tbody></table></div>`
+          : `<div class="empty"><i class="fa-solid fa-inbox"></i>Nenhum movimento</div>`}`;
+
+        const btn = document.getElementById("conta-lancar");
+        if (btn) btn.onclick = async () => {
+          const campo = (n) => document.querySelector(`#conta-form [name="${n}"]`);
+          try {
+            await API.post(`/api/clientes/${cid}/conta`, {
+              tipo: campo("tipo").value, valor: parseFloat(campo("valor").value) || 0,
+              descricao: campo("descricao").value.trim(),
+            });
+            toast("Lançamento registrado");
+            this._carregar(cid);
+          } catch (e) { toast(e.message, "error"); }
+        };
+      } catch (e) {
+        body.innerHTML = `<div class="empty"><i class="fa-solid fa-triangle-exclamation"></i>${escC(e.message)}</div>`;
+      }
     },
   };
 
