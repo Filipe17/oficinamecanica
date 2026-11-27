@@ -221,6 +221,104 @@ def fluxo_caixa():
     return jsonify({"entradas": entradas, "saidas": saidas, "vendas": vendas})
 
 
+@financeiro_bp.route("/api/financeiro/projecao", methods=["GET"])
+@login_obrigatorio
+@perfil_permitido("administrador", "gerente", "financeiro")
+def fluxo_projetado():
+    """
+    Fluxo de caixa PROJETADO para os próximos ?dias= (30/60/90...).
+
+    Considera o que ainda falta receber/pagar (valor + juros + multa - já pago):
+      - contas em aberto/parciais pela data de vencimento;
+      - cheques ainda não compensados pela data "bom para" (recebidos na
+        carteira/depositados = entrada; emitidos = saída). Cheque só vira
+        lançamento no financeiro ao compensar, então não há contagem dupla.
+    Contas já vencidas e não pagas vêm à parte em "atrasados" — a tela decide
+    se entram no saldo. O saldo inicial (dinheiro em caixa/banco) é informado
+    na tela, pois o sistema não conhece o saldo bancário.
+    """
+    from datetime import timedelta
+    _marcar_atrasados()
+    try:
+        dias = max(1, min(int(request.args.get("dias", 30)), 365))
+    except ValueError:
+        dias = 30
+    hoje = date.today()
+    ini, fim = hoje.isoformat(), (hoje + timedelta(days=dias)).isoformat()
+
+    def falta(x):
+        return round(max(_total_devido(x) - (x["valor_pago"] or 0), 0), 2)
+
+    contas = query(
+        "SELECT f.id, f.tipo, f.descricao, f.vencimento, f.valor, f.valor_pago, f.juros, f.multa, "
+        "f.status, f.num_parcela, f.total_parcelas, c.nome AS cliente_nome, fo.nome AS fornecedor_nome "
+        "FROM financeiro f "
+        "LEFT JOIN clientes c ON c.id=f.cliente_id "
+        "LEFT JOIN fornecedores fo ON fo.id=f.fornecedor_id "
+        "WHERE f.status IN ('aberto','parcial','atrasado') AND f.vencimento IS NOT NULL "
+        "AND substr(f.vencimento,1,10) <= ? ORDER BY f.vencimento", (fim,))
+
+    atrasados = {"receber": 0.0, "pagar": 0.0, "qtd": 0}
+    por_dia = {}
+
+    def adicionar(dia, tipo, item):
+        d = por_dia.setdefault(dia, {"data": dia, "entradas": 0.0, "saidas": 0.0, "itens": []})
+        d["entradas" if tipo == "receber" else "saidas"] += item["valor"]
+        d["itens"].append(item)
+
+    for x in contas:
+        valor = falta(x)
+        if valor <= 0:
+            continue
+        dia = str(x["vencimento"])[:10]
+        if dia < ini:
+            atrasados[x["tipo"]] += valor
+            atrasados["qtd"] += 1
+            continue
+        parcela = (f" ({x['num_parcela']}/{x['total_parcelas']})"
+                   if (x.get("total_parcelas") or 1) > 1 and x.get("num_parcela") else "")
+        adicionar(dia, x["tipo"], {
+            "origem": "conta", "id": x["id"], "tipo": x["tipo"],
+            "descricao": (x["descricao"] or "Lançamento") + parcela,
+            "nome": x["cliente_nome"] if x["tipo"] == "receber" else x["fornecedor_nome"],
+            "valor": valor, "parcial": x["status"] == "parcial",
+        })
+
+    cheques = query(
+        "SELECT ch.id, ch.tipo, ch.numero, ch.banco, ch.valor, ch.bom_para, ch.status, "
+        "c.nome AS cliente_nome, fo.nome AS fornecedor_nome FROM cheques ch "
+        "LEFT JOIN clientes c ON c.id=ch.cliente_id "
+        "LEFT JOIN fornecedores fo ON fo.id=ch.fornecedor_id "
+        "WHERE ((ch.tipo='recebido' AND ch.status IN ('na_carteira','depositado')) "
+        "   OR (ch.tipo='emitido' AND ch.status='emitido')) "
+        "AND (ch.bom_para IS NULL OR substr(ch.bom_para,1,10) <= ?)", (fim,))
+    for ch in cheques:
+        valor = round(float(ch["valor"] or 0), 2)
+        if valor <= 0:
+            continue
+        # Cheque com "bom para" vencido (ou sem data) ainda pendente: esperado para hoje
+        dia = max(str(ch["bom_para"] or ini)[:10], ini)
+        tipo = "receber" if ch["tipo"] == "recebido" else "pagar"
+        adicionar(dia, tipo, {
+            "origem": "cheque", "id": ch["id"], "tipo": tipo,
+            "descricao": f"Cheque {ch['numero'] or ''}{' — ' + ch['banco'] if ch['banco'] else ''}".strip(),
+            "nome": ch["cliente_nome"] if tipo == "receber" else ch["fornecedor_nome"],
+            "valor": valor, "parcial": False,
+        })
+
+    lista = sorted(por_dia.values(), key=lambda d: d["data"])
+    for d in lista:
+        d["entradas"], d["saidas"] = round(d["entradas"], 2), round(d["saidas"], 2)
+    return jsonify({
+        "hoje": ini, "fim": fim, "dias": dias,
+        "atrasados": {"receber": round(atrasados["receber"], 2),
+                      "pagar": round(atrasados["pagar"], 2), "qtd": atrasados["qtd"]},
+        "totais": {"entradas": round(sum(d["entradas"] for d in lista), 2),
+                   "saidas": round(sum(d["saidas"] for d in lista), 2)},
+        "dias_mov": lista,
+    })
+
+
 @financeiro_bp.route("/api/cobrancas", methods=["GET"])
 @login_obrigatorio
 def cobrancas():

@@ -695,6 +695,17 @@ def _migrar_colunas():
     # Bancos em produção podem ter a tabela de garantias criada à mão: garante as colunas usadas
     _garantir_coluna("garantias", "dias_garantia", "INTEGER")
     _garantir_coluna("garantias", "obs", "TEXT")
+    # Cadastro completo de fornecedores (usado em api/produtos.py; a tabela
+    # original só tinha nome/cnpj/telefone/email e o cadastro falhava em banco novo)
+    for _col in ("nome_fantasia", "ie", "telefone2", "contato", "site", "endereco",
+                 "numero", "bairro", "cidade", "estado", "cep", "prazo_pagamento",
+                 "observacoes"):
+        _garantir_coluna("fornecedores", _col, "TEXT")
+    # Usadas pelo código mas nunca criadas (em banco novo o lançamento financeiro
+    # e as variações de produto falhavam)
+    _garantir_coluna("financeiro", "categoria", "TEXT")            # categoria da DRE
+    _garantir_coluna("produtos", "produto_pai_id", "INTEGER")      # variação -> produto pai
+    _garantir_coluna("produtos", "variacao_atributo", "TEXT")      # ex.: "Cor: Preto"
     # Campos fiscais do serviço (antes ficavam em api/servicos.py)
     _garantir_coluna("servicos", "codigo_servico", "TEXT")
     _garantir_coluna("servicos", "iss_percentual", "REAL")

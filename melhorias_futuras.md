@@ -21,7 +21,7 @@
 
 ## 🟡 Média Prioridade
 
-7. ⬜ **Fluxo de caixa projetado** — o fluxo atual mostra só o realizado (pagos + PDV); falta projetar receitas e despesas futuras por vencimento.
+7. ✅ **Fluxo de caixa projetado** — Financeiro → aba *Fluxo projetado*: contas em aberto por vencimento e cheques não compensados por "bom para", em 30/60/90 dias, com saldo acumulado a partir do saldo atual informado e alerta de menor saldo.
 8. ⬜ **Conta corrente do cliente** — saldo a favor quando paga a mais.
 9. ⬜ **Comissão sobre recebimento** — hoje a comissão é gerada só na finalização da OS.
 10. ⬜ **Conciliação bancária** — comparar extrato do banco (OFX) com o financeiro do sistema.

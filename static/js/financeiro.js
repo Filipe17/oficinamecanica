@@ -46,6 +46,8 @@
     <div class="tabs" id="fin-tabs">
       <button class="tab active" data-tipo="receber">Contas a receber</button>
       <button class="tab" data-tipo="pagar">Contas a pagar</button>
+      ${["administrador", "gerente", "financeiro"].includes(Layout.usuario?.perfil)
+        ? `<button class="tab" data-tipo="projecao"><i class="fa-solid fa-chart-line"></i> Fluxo projetado</button>` : ""}
     </div>
     <div class="fin-totais stat-grid" id="fin-totais"></div>
     <div class="card"><div class="card__body" id="fin-tabela">
@@ -57,10 +59,126 @@
   document.getElementById("fin-tabs").addEventListener("click", (e) => {
     const b = e.target.closest(".tab"); if (!b) return;
     document.querySelectorAll("#fin-tabs .tab").forEach((t) => t.classList.remove("active"));
-    b.classList.add("active"); tipo = b.dataset.tipo; carregar();
+    b.classList.add("active"); tipo = b.dataset.tipo;
+    // O formulário de lançamento depende de receber/pagar: some na aba de projeção.
+    document.getElementById("fin-novo").style.display = tipo === "projecao" ? "none" : "";
+    carregar();
   });
 
+  // -------------------------------------------------------------------------
+  // Fluxo de caixa projetado: o que falta receber/pagar por data, com saldo
+  // acumulado a partir do saldo atual informado (salvo no navegador).
+  // -------------------------------------------------------------------------
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (ch) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
+  const proj = {
+    dias: Number(localStorage.getItem("fin_proj_dias")) || 30,
+    saldo: num(localStorage.getItem("fin_proj_saldo")),
+    atrasados: localStorage.getItem("fin_proj_atrasados") !== "0",
+    dados: null,
+  };
+
+  async function carregarProjecao() {
+    const alvo = document.getElementById("fin-tabela");
+    alvo.innerHTML = `<div class="loading"><i class="fa-solid fa-spinner spin"></i></div>`;
+    document.getElementById("fin-totais").innerHTML = "";
+    try {
+      proj.dados = await API.get(`/api/financeiro/projecao?dias=${proj.dias}`);
+      desenharProjecao();
+    } catch (e) {
+      alvo.innerHTML = `<div class="empty"><i class="fa-solid fa-triangle-exclamation"></i>${esc(e.message)}</div>`;
+    }
+  }
+
+  function desenharProjecao() {
+    const r = proj.dados; if (!r) return;
+    const atr = r.atrasados || { receber: 0, pagar: 0, qtd: 0 };
+    const linhas = [];
+    if (proj.atrasados && (atr.receber || atr.pagar)) {
+      linhas.push({ data: null, entradas: atr.receber, saidas: atr.pagar, itens: [], atrasado: true });
+    }
+    linhas.push(...(r.dias_mov || []));
+
+    let acumulado = proj.saldo, menor = { valor: proj.saldo, data: r.hoje };
+    linhas.forEach((l) => {
+      acumulado += num(l.entradas) - num(l.saidas);
+      l.acumulado = acumulado;
+      if (acumulado < menor.valor) menor = { valor: acumulado, data: l.data || r.hoje };
+    });
+    const entradas = linhas.reduce((s, l) => s + num(l.entradas), 0);
+    const saidas = linhas.reduce((s, l) => s + num(l.saidas), 0);
+    const final = proj.saldo + entradas - saidas;
+    const corValor = (v) => v < 0 ? "color:var(--danger,#ef4444);font-weight:700" : "";
+
+    document.getElementById("fin-totais").innerHTML = `
+      <div class="stat stat--success"><div class="stat__icon"><i class="fa-solid fa-arrow-down"></i></div>
+        <div class="stat__body"><div class="stat__value">${fmt.moeda(entradas)}</div><div class="stat__label">A receber no período</div></div></div>
+      <div class="stat stat--danger"><div class="stat__icon"><i class="fa-solid fa-arrow-up"></i></div>
+        <div class="stat__body"><div class="stat__value">${fmt.moeda(saidas)}</div><div class="stat__label">A pagar no período</div></div></div>
+      <div class="stat ${final < 0 ? "stat--danger" : "stat--info"}"><div class="stat__icon"><i class="fa-solid fa-scale-balanced"></i></div>
+        <div class="stat__body"><div class="stat__value" style="${corValor(final)}">${fmt.moeda(final)}</div><div class="stat__label">Saldo previsto em ${fmt.data(r.fim)}</div></div></div>
+      <div class="stat ${menor.valor < 0 ? "stat--danger" : "stat--warning"}"><div class="stat__icon"><i class="fa-solid fa-arrow-trend-down"></i></div>
+        <div class="stat__body"><div class="stat__value" style="${corValor(menor.valor)}">${fmt.moeda(menor.valor)}</div><div class="stat__label">Menor saldo (${fmt.data(menor.data)})</div></div></div>`;
+
+    const detalhe = (l) => l.itens.map((i) => `
+      <div style="display:flex;justify-content:space-between;gap:1rem;font-size:.8rem;padding:2px 0">
+        <span><i class="fa-solid ${i.origem === "cheque" ? "fa-money-check" : "fa-file-invoice-dollar"}" style="color:var(--text-muted);margin-right:4px"></i>
+          ${esc(i.descricao)}${i.nome ? ` <span class="muted">· ${esc(i.nome)}</span>` : ""}${i.parcial ? ` <span class="badge badge--warning">restante</span>` : ""}</span>
+        <span style="white-space:nowrap;color:${i.tipo === "receber" ? "var(--success,#16a34a)" : "var(--danger,#ef4444)"}">
+          ${i.tipo === "receber" ? "+" : "−"} ${fmt.moeda(i.valor)}</span>
+      </div>`).join("");
+
+    document.getElementById("fin-tabela").innerHTML = `
+      <div class="toolbar" style="flex-wrap:wrap;gap:.75rem;align-items:flex-end">
+        <div class="field" style="margin:0"><label>Período</label>
+          <div style="display:flex;gap:.3rem">${[30, 60, 90].map((d) =>
+            `<button class="btn btn--sm ${proj.dias === d ? "btn--primary" : "btn--outline"}" data-proj-dias="${d}">${d} dias</button>`).join("")}</div></div>
+        <div class="field" style="margin:0;max-width:200px"><label>Saldo atual em caixa/banco (R$)</label>
+          <input type="number" step="0.01" id="proj-saldo" value="${proj.saldo || ""}" placeholder="0,00"></div>
+        <label style="display:flex;align-items:center;gap:.4rem;font-size:.85rem;padding-bottom:.45rem">
+          <input type="checkbox" id="proj-atrasados" ${proj.atrasados ? "checked" : ""}>
+          Incluir atrasados${atr.qtd ? ` (${atr.qtd}: +${fmt.moeda(atr.receber)} / −${fmt.moeda(atr.pagar)})` : ""}</label>
+      </div>
+      ${linhas.length ? `<div class="table-wrap"><table class="data">
+        <thead><tr><th>Data</th><th class="text-right">Entradas</th><th class="text-right">Saídas</th>
+          <th class="text-right">Saldo do dia</th><th class="text-right">Saldo acumulado</th></tr></thead>
+        <tbody>${linhas.map((l, idx) => {
+          const dia = num(l.entradas) - num(l.saidas);
+          return `<tr ${l.itens.length ? `data-proj-linha="${idx}" style="cursor:pointer" title="Clique para ver os lançamentos"` : ""}>
+            <td>${l.atrasado ? `<span class="badge badge--danger">Atrasados</span>`
+              : `<b>${fmt.data(l.data)}</b>${l.data === r.hoje ? ` <span class="badge badge--info">hoje</span>` : ""}
+                 ${l.itens.length ? `<small class="muted"> · ${l.itens.length} lanç. <i class="fa-solid fa-chevron-down"></i></small>` : ""}`}</td>
+            <td class="text-right" style="color:var(--success,#16a34a)">${num(l.entradas) ? fmt.moeda(l.entradas) : "-"}</td>
+            <td class="text-right" style="color:var(--danger,#ef4444)">${num(l.saidas) ? fmt.moeda(l.saidas) : "-"}</td>
+            <td class="text-right" style="${corValor(dia)}">${fmt.moeda(dia)}</td>
+            <td class="text-right" style="${corValor(l.acumulado)}"><b>${fmt.moeda(l.acumulado)}</b></td>
+          </tr>
+          ${l.itens.length ? `<tr data-proj-det="${idx}" style="display:none"><td colspan="5" style="background:var(--bg-alt,#f8f9fa)">${detalhe(l)}</td></tr>` : ""}`;
+        }).join("")}</tbody></table></div>`
+      : `<div class="empty"><i class="fa-solid fa-calendar-check"></i>Nenhuma conta ou cheque previsto nos próximos ${r.dias} dias</div>`}
+      <p class="muted" style="font-size:.75rem;margin-top:.75rem">
+        Considera contas em aberto pelo vencimento (valor restante, com juros/multa) e cheques ainda não compensados pela data "bom para".
+        Vendas futuras e recebimentos de cartão já baixados não entram.</p>`;
+
+    const alvo = document.getElementById("fin-tabela");
+    alvo.querySelectorAll("[data-proj-dias]").forEach((b) => b.onclick = () => {
+      proj.dias = Number(b.dataset.projDias); localStorage.setItem("fin_proj_dias", proj.dias); carregarProjecao();
+    });
+    const inpSaldo = document.getElementById("proj-saldo");
+    inpSaldo.onchange = () => {
+      proj.saldo = num(inpSaldo.value); localStorage.setItem("fin_proj_saldo", proj.saldo); desenharProjecao();
+    };
+    document.getElementById("proj-atrasados").onchange = (e) => {
+      proj.atrasados = e.target.checked; localStorage.setItem("fin_proj_atrasados", proj.atrasados ? "1" : "0"); desenharProjecao();
+    };
+    alvo.querySelectorAll("[data-proj-linha]").forEach((tr) => tr.onclick = () => {
+      const det = alvo.querySelector(`[data-proj-det="${tr.dataset.projLinha}"]`);
+      if (det) det.style.display = det.style.display === "none" ? "" : "none";
+    });
+  }
+
   async function carregar() {
+    if (tipo === "projecao") return carregarProjecao();
     const alvo = document.getElementById("fin-tabela");
     alvo.innerHTML = `<div class="loading"><i class="fa-solid fa-spinner spin"></i></div>`;
     try {
