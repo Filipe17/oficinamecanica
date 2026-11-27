@@ -11,9 +11,8 @@ from api.usuarios import login_obrigatorio
 
 servicos_bp = Blueprint("servicos", __name__)
 
-# Colunas adicionadas após a criação inicial da tabela (não-destrutivo)
-_garantir_coluna("servicos", "codigo_servico", "TEXT")
-_garantir_coluna("servicos", "iss_percentual", "REAL")
+# Colunas codigo_servico e iss_percentual são criadas em
+# database._migrar_colunas(), que roda dentro de init_db().
 
 
 @servicos_bp.route("/api/servicos", methods=["GET"])

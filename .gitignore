@@ -14,6 +14,7 @@ database/banco.db
 # Dados gerados em runtime
 uploads/*
 backup/*
+backups/
 logs/*
 !uploads/.gitkeep
 !backup/.gitkeep

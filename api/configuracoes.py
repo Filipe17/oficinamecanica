@@ -93,8 +93,10 @@ import os, threading, time
 from pathlib import Path
 from datetime import datetime
 
-BACKUP_DIR = Path("/app/backups")
-BACKUP_DIR.mkdir(exist_ok=True)
+# Pasta "backups" na raiz do projeto (no Railway a raiz é /app → /app/backups).
+# Pode ser sobrescrita pela variável de ambiente BACKUP_DIR.
+BACKUP_DIR = Path(os.getenv("BACKUP_DIR") or Path(__file__).resolve().parent.parent / "backups")
+BACKUP_DIR.mkdir(parents=True, exist_ok=True)
 BACKUP_RETENCAO = 7
 
 

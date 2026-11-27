@@ -670,6 +670,15 @@ def _migrar_colunas():
     _garantir_coluna("caixa", "valor_esperado", "REAL")
     _garantir_coluna("caixa", "diferenca", "REAL")
     _garantir_coluna("caixa", "fechado_por", "INTEGER")
+    # Notificações de diagnóstico / retirada da OS (antes ficavam em api/ordem_servico.py)
+    _garantir_coluna("ordens_servico", "diagnostico_notificado", "INTEGER DEFAULT 0")
+    _garantir_coluna("ordens_servico", "diagnostico_tecnico", "TEXT")
+    _garantir_coluna("ordens_servico", "os_referencia", "TEXT")
+    _garantir_coluna("ordens_servico", "orc_finalizado_notif", "INTEGER DEFAULT 0")
+    _garantir_coluna("ordens_servico", "retirada_avisada_em", "TEXT")
+    # Campos fiscais do serviço (antes ficavam em api/servicos.py)
+    _garantir_coluna("servicos", "codigo_servico", "TEXT")
+    _garantir_coluna("servicos", "iss_percentual", "REAL")
     _preencher_usuario_login()
 
 

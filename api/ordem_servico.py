@@ -30,13 +30,8 @@ def listar_mecanicos():
     return jsonify({"dados": lista})
 
 
-# Garante coluna para notificação de diagnóstico (não-destrutivo)
-from database.database import _garantir_coluna as _gc
-_gc("ordens_servico", "diagnostico_notificado", "INTEGER DEFAULT 0")
-_gc("ordens_servico", "diagnostico_tecnico", "TEXT")
-_gc("ordens_servico", "os_referencia", "TEXT")
-_gc("ordens_servico", "orc_finalizado_notif", "INTEGER DEFAULT 0")
-_gc("ordens_servico", "retirada_avisada_em", "TEXT")
+# Colunas extras (diagnostico_notificado, os_referencia etc.) são criadas em
+# database._migrar_colunas(), que roda dentro de init_db() após o schema existir.
 
 STATUS_VALIDOS = {
     "aberta", "em_analise", "aguardando_aprovacao", "aguardando_pecas",
