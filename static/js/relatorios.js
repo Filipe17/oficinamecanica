@@ -221,16 +221,33 @@
     res.innerHTML = `<div class="loading"><i class="fa-solid fa-spinner spin"></i></div>`;
     try {
       const r = await API.get(`/api/relatorios/comissoes?inicio=${inicio}&fim=${fim}`);
-      const resumo = r.resumo || [], detalhe = r.detalhe || [];
+      const resumo = r.resumo || [], detalhe = r.detalhe || [], pendentes = r.pendentes || [];
+      // Comissões aguardando o pagamento da OS (só existem no modo "no recebimento")
+      const blocoPendentes = pendentes.length ? `
+        <h4 style="margin-top:20px"><i class="fa-solid fa-hourglass-half" style="color:#f59e0b"></i>
+          Aguardando pagamento da OS <small class="muted">(${fmt.moeda(r.total_pendente)})</small></h4>
+        <div class="table-wrap"><table class="data">
+          <thead><tr><th>Profissional</th><th>OS</th><th>Itens</th><th>Comissão</th><th>Finalizada em</th></tr></thead>
+          <tbody>${pendentes.map((p) => `<tr>
+            <td>${p.profissional || "—"}</td><td>${p.os_numero || p.origem_id || "-"}</td>
+            <td>${p.qtd}</td><td>${fmt.moeda(p.total)}</td><td>${fmt.data(p.criado_em)}</td></tr>`).join("")}
+          </tbody></table></div>` : "";
+      const aviso = `<p class="muted" style="font-size:.78rem;margin:0 0 12px">
+        <i class="fa-solid fa-circle-info"></i> ${r.no_recebimento
+          ? "Comissão configurada para o <strong>recebimento</strong>: o período considera a data em que a OS foi paga."
+          : "Comissão configurada para a <strong>finalização da OS</strong>: o período considera a data de finalização."}</p>`;
       if (!resumo.length) {
-        res.innerHTML = `<div class="empty"><i class="fa-solid fa-inbox"></i>Nenhuma comissão no período</div>`;
+        res.innerHTML = aviso + `<div class="empty"><i class="fa-solid fa-inbox"></i>Nenhuma comissão liberada no período</div>` + blocoPendentes;
         return;
       }
-      res.innerHTML = `
+      res.innerHTML = aviso + `
         <div class="stat-grid" style="margin-bottom:16px">
           <div class="stat stat--success"><div class="stat__icon"><i class="fa-solid fa-hand-holding-dollar"></i></div>
             <div class="stat__body"><div class="stat__value">${fmt.moeda(r.total_geral)}</div>
-            <div class="stat__label">Total no período</div></div></div>
+            <div class="stat__label">Liberado no período</div></div></div>
+          ${pendentes.length ? `<div class="stat stat--warning"><div class="stat__icon"><i class="fa-solid fa-hourglass-half"></i></div>
+            <div class="stat__body"><div class="stat__value">${fmt.moeda(r.total_pendente)}</div>
+            <div class="stat__label">Aguardando pagamento</div></div></div>` : ""}
         </div>
         <h4>Por profissional</h4>
         <div class="table-wrap"><table class="data">
@@ -250,13 +267,13 @@
             <td>${fmt.moeda(d.base_calculo)}</td>
             <td>${d.percentual}%</td>
             <td>${fmt.moeda(d.valor)}</td>
-            <td>${fmt.data ? fmt.data(d.criado_em) : (d.criado_em || "").slice(0, 10)}</td></tr>`).join("")}
-          </tbody></table></div>`;
+            <td>${fmt.data(d.liberada_em || d.criado_em)}</td></tr>`).join("")}
+          </tbody></table></div>${blocoPendentes}`;
       // Liga exportação de comissões
       const dadosExp = detalhe.map((d) => ({
         Profissional: d.profissional, OS: d.os_numero || d.origem_id,
         Item: d.item, "Base (R$)": d.base_calculo, "% Comissão": d.percentual,
-        "Comissão (R$)": d.valor, Data: (d.criado_em||"").slice(0,10),
+        "Comissão (R$)": d.valor, "Liberada em": (d.liberada_em || d.criado_em || "").slice(0,10),
       }));
       document.getElementById("com-pdf").onclick = () => _exportarPDF("Comissoes", dadosExp);
       document.getElementById("com-html").onclick = () => _exportarHTML("Comissões", dadosExp);

@@ -34,6 +34,8 @@ CHAVES = ["empresa_nome", "empresa_cnpj", "empresa_telefone", "empresa_cep",
           "smtp_ssl", "smtp_email_remetente", "smtp_nome_remetente",
           # Email automático de parabéns aos clientes ("0" desativa; padrão ativado)
           "parabens_auto",
+          # Quando liberar a comissão do mecânico: "finalizacao" (padrão) ou "recebimento"
+          "comissao_momento",
           # Impressora de etiquetas
           "etiqueta_tipo", "etiqueta_mostrar_preco", "etiqueta_mostrar_barras",
           "etiqueta_mostrar_local", "etiqueta_mostrar_empresa"]

@@ -450,19 +450,10 @@ def receber(fid):
                pid, uid, momento), commit=True)
 
     # Situação financeira da OS/orçamento e das OS vinculadas a ele
+    # (também libera as comissões, quando configuradas para o recebimento)
     if fin["os_id"]:
-        ids = [fin["os_id"]]
-        try:
-            import json as _json
-            for r in _json.loads((os_reg or {}).get("os_referencia") or "[]"):
-                rid = r.get("id") if isinstance(r, dict) else r
-                if rid:
-                    ids.append(int(rid))
-        except Exception:
-            pass
-        for oid in ids:
-            query("UPDATE ordens_servico SET status_pagamento='pago', pago_em=? WHERE id=?",
-                  (momento, oid), commit=True)
+        from api.comissoes import registrar_recebimento_os
+        registrar_recebimento_os(fin["os_id"], momento)
 
     registrar_log(uid, "caixa_receber", f"pag {pid} fin {fid} {forma_fin} {soma:.2f}")
     return jsonify({"ok": True, "pagamento_id": pid, "troco": round(troco, 2),
@@ -594,8 +585,9 @@ def estornar(pid):
               ("parcial" if restante_pago > 0 else "aberto", restante_pago,
                None if restante_pago <= 0 else momento, p["financeiro_id"]), commit=True)
     if p["os_id"]:
-        query("UPDATE ordens_servico SET status_pagamento='pendente', pago_em=NULL WHERE id=?",
-              (p["os_id"],), commit=True)
+        # Volta a pendente o orçamento E as OS vinculadas (antes só o orçamento)
+        from api.comissoes import atualizar_pagamento_os
+        atualizar_pagamento_os(p["os_id"], False, momento)
     registrar_log(uid, "caixa_estorno", f"pag {pid} {p['valor_total']:.2f} motivo: {motivo}")
     return jsonify({"ok": True, "totais": _totais(caixa)})
 

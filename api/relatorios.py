@@ -158,13 +158,15 @@ def relatorio_comissoes():
     inicio = request.args.get("inicio", "").strip()
     fim = request.args.get("fim", "").strip()
 
-    where = ["1=1"]
+    # O período considera a data de LIBERAÇÃO (= finalização da OS, ou o pagamento
+    # quando a comissão é no recebimento). Comissões pendentes vêm à parte.
+    where = ["co.liberada_em IS NOT NULL"]
     params = []
     if inicio:
-        where.append("substr(co.criado_em,1,10) >= ?")
+        where.append("substr(co.liberada_em,1,10) >= ?")
         params.append(inicio)
     if fim:
-        where.append("substr(co.criado_em,1,10) <= ?")
+        where.append("substr(co.liberada_em,1,10) <= ?")
         params.append(fim)
     clausula = " AND ".join(where)
 
@@ -181,18 +183,32 @@ def relatorio_comissoes():
     detalhe = query(
         f"SELECT co.id, u.nome AS profissional, co.origem, co.origem_id, "
         f"os.numero AS os_numero, oi.descricao AS item, "
-        f"co.base_calculo, co.percentual, co.valor, co.criado_em "
+        f"co.base_calculo, co.percentual, co.valor, co.criado_em, co.liberada_em "
         f"FROM comissoes co "
         f"LEFT JOIN usuarios u ON u.id=co.usuario_id "
         f"LEFT JOIN ordens_servico os ON os.id=co.origem_id AND co.origem='os' "
         f"LEFT JOIN os_itens oi ON oi.id=co.os_item_id "
         f"WHERE {clausula} ORDER BY co.id DESC", params)
 
+    # Pendentes (aguardando o pagamento da OS), independentemente do período
+    pendentes = query(
+        "SELECT u.nome AS profissional, os.numero AS os_numero, co.origem_id, "
+        "COUNT(*) AS qtd, COALESCE(SUM(co.valor),0) AS total, MIN(co.criado_em) AS criado_em "
+        "FROM comissoes co "
+        "LEFT JOIN usuarios u ON u.id=co.usuario_id "
+        "LEFT JOIN ordens_servico os ON os.id=co.origem_id AND co.origem='os' "
+        "WHERE co.liberada_em IS NULL "
+        "GROUP BY u.nome, os.numero, co.origem_id ORDER BY MIN(co.criado_em)")
+
+    from api.comissoes import comissao_no_recebimento
     total_geral = sum(r["total"] for r in resumo)
     return jsonify({
         "resumo": resumo,
         "detalhe": detalhe,
         "total_geral": total_geral,
+        "pendentes": pendentes,
+        "total_pendente": round(sum(p["total"] for p in pendentes), 2),
+        "no_recebimento": comissao_no_recebimento(),
         "periodo": {"inicio": inicio or None, "fim": fim or None},
     })
 

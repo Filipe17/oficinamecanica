@@ -603,6 +603,16 @@ def init_db():
     _seed()
 
 
+def _tem_coluna(tabela, coluna):
+    """True se a coluna já existe na tabela (SQLite ou PostgreSQL)."""
+    if DB_ENGINE == "postgres":
+        cols = query(
+            "SELECT column_name FROM information_schema.columns WHERE table_name=?",
+            (tabela,))
+        return coluna in {c["column_name"] for c in cols}
+    return coluna in {c["name"] for c in query(f"PRAGMA table_info({tabela})")}
+
+
 def _garantir_coluna(tabela, coluna, definicao):
     """
     Adiciona uma coluna a uma tabela existente, se ela ainda não existir.
@@ -708,6 +718,11 @@ def _migrar_colunas():
     _garantir_coluna("produtos", "variacao_atributo", "TEXT")      # ex.: "Cor: Preto"
     # Ano em que o cliente recebeu o email de parabéns (evita envio duplicado)
     _garantir_coluna("clientes", "parabens_enviado_ano", "INTEGER")
+    # Comissão: data em que foi liberada (NULL = aguardando o pagamento da OS).
+    # Na criação da coluna, as comissões que já existiam contam como liberadas.
+    if not _tem_coluna("comissoes", "liberada_em"):
+        _garantir_coluna("comissoes", "liberada_em", "TEXT")
+        query("UPDATE comissoes SET liberada_em=criado_em WHERE liberada_em IS NULL", commit=True)
     # Campos fiscais do serviço (antes ficavam em api/servicos.py)
     _garantir_coluna("servicos", "codigo_servico", "TEXT")
     _garantir_coluna("servicos", "iss_percentual", "REAL")

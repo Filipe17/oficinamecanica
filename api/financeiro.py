@@ -180,6 +180,11 @@ def baixar(fid):
          d.get("forma_pagamento", reg["forma_pagamento"]), fid),
         commit=True,
     )
+    # Conta de OS/orçamento quitada aqui (e não no Caixa): marca a OS como paga
+    # e libera as comissões, igual ao recebimento pelo Caixa
+    if quitado and reg["tipo"] == "receber" and reg.get("os_id"):
+        from api.comissoes import registrar_recebimento_os
+        registrar_recebimento_os(reg["os_id"], now())
     registrar_log(session["user_id"],
                   "baixar_lancamento" + ("" if quitado else "_parcial"), str(fid))
     return jsonify({

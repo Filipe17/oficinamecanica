@@ -309,6 +309,17 @@
             </option>
           </select>
         </div>
+        <div class="field col-2"><label>Comissão do mecânico</label>
+          <select name="comissao_momento">
+            <option value="finalizacao" ${(c.comissao_momento||"finalizacao")!=="recebimento"?"selected":""}>
+              Na finalização da OS — liberada assim que a OS é finalizada
+            </option>
+            <option value="recebimento" ${c.comissao_momento==="recebimento"?"selected":""}>
+              No recebimento — fica pendente até a OS ser paga (Caixa ou baixa no Financeiro)
+            </option>
+          </select>
+          <small class="text-muted">No modo <strong>Sem caixa</strong> o sistema não registra pagamentos, então a comissão é sempre liberada na finalização.</small>
+        </div>
         <div class="field col-2">
           <p style="font-size:.82rem;color:var(--text-muted);margin:0">
             <i class="fa-solid fa-circle-info"></i>
@@ -448,6 +459,7 @@
       empresa_inscricao_estadual: val("empresa_inscricao_estadual"),
       empresa_inscricao_municipal: val("empresa_inscricao_municipal"),
       modo_financeiro: val("modo_financeiro"),
+      comissao_momento: val("comissao_momento"),
       modulo_nfe: val("modulo_nfe"),
       nfce_ativo: val("nfce_ativo"),
       nfce_serie: val("nfce_serie"),

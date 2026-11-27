@@ -22,7 +22,7 @@
 
 7. ✅ **Fluxo de caixa projetado** — Financeiro → aba *Fluxo projetado*: contas em aberto por vencimento e cheques não compensados por "bom para", em 30/60/90 dias, com saldo acumulado a partir do saldo atual informado e alerta de menor saldo.
 8. ⬜ **Conta corrente do cliente** — saldo a favor quando paga a mais.
-9. ⬜ **Comissão sobre recebimento** — hoje a comissão é gerada só na finalização da OS.
+9. ✅ **Comissão sobre recebimento** — Configurações → Modo de Operação → *Comissão do mecânico*: na finalização (padrão) ou no recebimento (pendente até a OS ser paga no Caixa ou no Financeiro, volta a pendente no estorno). Relatório de comissões mostra o liberado no período e o que aguarda pagamento.
 10. ⬜ **Conciliação bancária** — comparar extrato do banco (OFX) com o financeiro do sistema.
 11. ⬜ **Programa de fidelidade** — pontos por serviço.
 12. ✅ **Filtro Kanban por mecânico** — o mecânico vê só as próprias OS; os demais perfis têm o filtro *Mecânico* (inclui "Sem mecânico") na lista e no Kanban, lembrado pelo navegador.

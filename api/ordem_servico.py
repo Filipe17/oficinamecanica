@@ -514,6 +514,11 @@ def _gerar_comissoes_os(o, oid):
     # Idempotência: limpa comissões anteriores desta OS antes de regravar.
     query("DELETE FROM comissoes WHERE origem='os' AND origem_id=?", (oid,), commit=True)
 
+    # Liberada já (comissão na finalização) ou pendente até o pagamento da OS
+    from api.comissoes import liberar_ao_gerar
+    momento = now()
+    liberada_em = liberar_ao_gerar(o, momento)
+
     itens = query("SELECT * FROM os_itens WHERE os_id=?", (oid,))
     for it in itens:
         pct = float(it.get("comissao_percentual") or 0)
@@ -527,8 +532,8 @@ def _gerar_comissoes_os(o, oid):
             continue
         query(
             "INSERT INTO comissoes (usuario_id, origem, origem_id, os_item_id, "
-            "base_calculo, percentual, valor, criado_em) VALUES (?,?,?,?,?,?,?,?)",
-            (mecanico_id, "os", oid, it["id"], round(base, 2), pct, valor, now()),
+            "base_calculo, percentual, valor, criado_em, liberada_em) VALUES (?,?,?,?,?,?,?,?,?)",
+            (mecanico_id, "os", oid, it["id"], round(base, 2), pct, valor, momento, liberada_em),
             commit=True,
         )
 
