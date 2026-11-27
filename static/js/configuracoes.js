@@ -247,6 +247,12 @@
           <input name="smtp_email_remetente" type="email" value="${c.smtp_email_remetente || ""}" placeholder="Deixe vazio para usar o usuário"></div>
         <div class="field col-2"><label>Nome do remetente</label>
           <input name="smtp_nome_remetente" value="${c.smtp_nome_remetente || ""}" placeholder="Ex: Oficina do Zé — Compras"></div>
+        <div class="field col-2"><label>Parabéns automático aos clientes</label>
+          <select name="parabens_auto">
+            <option value="1" ${(c.parabens_auto ?? "1") !== "0" ? "selected" : ""}>Ativado — envia email no dia do aniversário, a partir das 9h</option>
+            <option value="0" ${c.parabens_auto === "0" ? "selected" : ""}>Desativado — só envio manual pelo Dashboard</option>
+          </select>
+          <small class="text-muted">Usa o SMTP acima. Cada cliente recebe no máximo um email por ano, e o envio fica no histórico de comunicações dele.</small></div>
       </div>
 
       <h3 style="margin:22px 0 4px;font-size:15px">Impressora de Etiquetas</h3>
@@ -474,6 +480,7 @@
       smtp_ssl: val("smtp_ssl"),
       smtp_email_remetente: val("smtp_email_remetente"),
       smtp_nome_remetente: val("smtp_nome_remetente"),
+      parabens_auto: val("parabens_auto"),
       etiqueta_tipo: val("etiqueta_tipo"),
       etiqueta_mostrar_preco: val("etiqueta_mostrar_preco"),
       etiqueta_mostrar_barras: val("etiqueta_mostrar_barras"),

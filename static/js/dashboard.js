@@ -181,6 +181,8 @@
             <span style="font-size:.75rem;color:var(--text-muted);margin-left:6px">
               ${c.idade} anos${c.dias_para_aniversario > 0 ? ` · em ${c.dias_para_aniversario} dia(s)` : " · HOJE!"}
             </span>
+            ${c.parabens_enviado ? `<span class="badge badge--success" style="margin-left:6px;font-size:.7rem"
+              title="Email de parabéns já enviado"><i class="fa-solid fa-envelope-circle-check"></i> enviado</span>` : ""}
           </div>
           <div style="display:flex;gap:.3rem">
             ${zap ? `<a class="icon-btn btn--sm" href="https://wa.me/55${String(zap).replace(/\D/g,"")}?text=${msgWpp}" target="_blank">

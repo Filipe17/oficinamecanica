@@ -13,8 +13,7 @@
 2. ✅ **Controle de garantia** — tela *Garantias* (vigentes/vencidas/acionadas, marca as vencidas sozinha) e card no Dashboard com as garantias que vencem nos próximos 15 dias, com aviso pronto no WhatsApp.
 3. ✅ **OS de retorno por garantia** — botão *OS Retorno* na OS finalizada cria nova OS vinculada à original e à garantia.
 4. ✅ **Foto do veículo na entrada** — botão *Fotos* na OS (registro de danos com descrição).
-5. 🟨 **Aniversário do cliente** — data de nascimento no cadastro e card de aniversariantes da semana no Dashboard.
-   *Falta:* envio automático da mensagem no dia (hoje o envio é manual).
+5. ✅ **Aniversário do cliente** — card de aniversariantes no Dashboard (com selo de "enviado") e email automático no dia, a partir das 9h de Brasília, no máximo um por ano, registrado no histórico de comunicações; liga/desliga em Configurações → Email.
 6. ✅ **Histórico de comunicações** — Clientes → *Histórico*: registro de ligações, WhatsApp, email e visitas.
 
 ---

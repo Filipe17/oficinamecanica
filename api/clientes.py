@@ -176,7 +176,7 @@ def aniversariantes():
 
     hoje = date.today()
     lista = query(
-        "SELECT id, nome, telefone, whatsapp, email, data_nascimento "
+        "SELECT id, nome, telefone, whatsapp, email, data_nascimento, parabens_enviado_ano "
         "FROM clientes WHERE data_nascimento IS NOT NULL AND data_nascimento != '' "
         "ORDER BY nome")
 
@@ -195,6 +195,7 @@ def aniversariantes():
                     c["idade"] = idade
                     c["dias_para_aniversario"] = delta
                     c["data_aniversario"] = alvo.isoformat()
+                    c["parabens_enviado"] = c.get("parabens_enviado_ano") == alvo.year
                     aniversariantes.append(c)
                     break
         except Exception:
@@ -207,75 +208,37 @@ def aniversariantes():
 @clientes_bp.route("/api/clientes/<int:cid>/parabens", methods=["POST"])
 @login_obrigatorio
 def enviar_parabens(cid):
-    """Envia email de parabéns via SMTP para o cliente."""
-    import smtplib
-    from email.mime.text import MIMEText
-    from email.mime.multipart import MIMEMultipart
+    """Envia email de parabéns via SMTP para o cliente (botão do Dashboard)."""
     from api.configuracoes import obter_config
-    from datetime import date
 
     c = query("SELECT * FROM clientes WHERE id=?", (cid,), fetchone=True)
     if not c:
         return jsonify({"erro": "Cliente não encontrado"}), 404
 
-    email_dest = (request.get_json(force=True).get("email") or c.get("email") or "").strip()
+    email_dest = ((request.get_json(silent=True) or {}).get("email") or c.get("email") or "").strip()
     if not email_dest:
         return jsonify({"erro": "Cliente sem email cadastrado"}), 400
 
     cfg = obter_config()
-    smtp_host = cfg.get("smtp_host","").strip()
-    smtp_porta = int(cfg.get("smtp_porta") or 587)
-    smtp_user  = cfg.get("smtp_usuario","").strip()
-    smtp_pass  = cfg.get("smtp_senha","").strip()
-    smtp_ssl   = str(cfg.get("smtp_ssl","")).lower() in ("1","true","sim")
-    email_rem  = cfg.get("smtp_email_remetente") or smtp_user
-    nome_rem   = cfg.get("smtp_nome_remetente") or cfg.get("empresa_nome") or "Oficina"
-    empresa    = cfg.get("empresa_nome") or "Oficina"
-    tel        = cfg.get("empresa_telefone") or ""
-
-    if not smtp_host or not smtp_user or not smtp_pass:
+    smtp = _smtp_cfg(cfg)
+    if not smtp:
         return jsonify({"erro": "Configure o SMTP em Configurações"}), 400
 
-    nome = c.get("nome","").split()[0]  # primeiro nome
-    hoje = date.today().strftime("%d/%m/%Y")
-
-    html = f"""<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto">
-      <div style="background:linear-gradient(135deg,#0d9488,#0f766e);padding:30px 24px;
-        border-radius:12px 12px 0 0;text-align:center">
-        <div style="font-size:3rem;margin-bottom:8px">🎂</div>
-        <h2 style="color:#fff;margin:0;font-size:1.4rem">Feliz Aniversário, {nome}!</h2>
-        <p style="color:#ccfbf1;margin:6px 0 0">De toda a equipe da {empresa}</p>
-      </div>
-      <div style="background:#fff;padding:28px 24px;border:1px solid #e0e0e0;
-        border-top:none;border-radius:0 0 12px 12px;text-align:center">
-        <p style="font-size:1.05rem;color:#333;line-height:1.7">
-          Neste dia especial, gostaríamos de desejar muito saúde, alegria e prosperidade!<br>
-          Obrigado por confiar em nossos serviços. É sempre um prazer atendê-lo(a)! 🚗✨
-        </p>
-        {f'<p style="margin-top:16px;color:#555">Qualquer necessidade, estamos à disposição:<br><strong>{tel}</strong></p>' if tel else ""}
-        <hr style="border:none;border-top:1px solid #eee;margin:20px 0">
-        <p style="font-size:11px;color:#aaa">{empresa} — {hoje}</p>
-      </div>
-    </div>"""
-
-    msg = MIMEMultipart("alternative")
-    msg["Subject"] = f"🎂 Feliz Aniversário, {nome}! — {empresa}"
-    msg["From"] = f"{nome_rem} <{email_rem}>"
-    msg["To"] = email_dest
-    msg.attach(MIMEText(html, "html", "utf-8"))
-
+    hoje = _agora_br().date()
     try:
-        srv = smtplib.SMTP_SSL(smtp_host, smtp_porta, timeout=15) if smtp_ssl \
-              else smtplib.SMTP(smtp_host, smtp_porta, timeout=15)
-        if not smtp_ssl: srv.starttls()
-        srv.login(smtp_user, smtp_pass)
-        srv.sendmail(email_rem, [email_dest], msg.as_string())
+        srv = _abrir_smtp(smtp)
+        srv.sendmail(smtp["remetente"], [email_dest],
+                     _email_parabens(cfg, smtp, c, email_dest, hoje).as_string())
         srv.quit()
     except Exception as e:
         return jsonify({"erro": f"Falha ao enviar email: {e}"}), 500
 
+    # Marca o ano para o envio automático não mandar de novo hoje
+    query("UPDATE clientes SET parabens_enviado_ano=? WHERE id=?", (hoje.year, cid), commit=True)
+    _registrar_comunicacao_parabens(cid, email_dest, session.get("user_id"), automatico=False)
     registrar_log(session["user_id"], "parabens_email", f"cliente={cid}")
     return jsonify({"ok": True, "enviado_para": email_dest})
+
 
 
 # =========================================================================
@@ -317,123 +280,201 @@ def excluir_comunicacao(mid):
 
 
 # =========================================================================
-# ENVIO AUTOMÁTICO DE PARABÉNS — thread diária às 9h
+# PARABÉNS POR EMAIL — funções comuns ao envio manual e ao automático
 # =========================================================================
+from datetime import datetime as _dt, timedelta as _td, timezone as _tz
 
-def _enviar_parabens_automatico():
-    """
-    Roda todo dia às 9h, verifica aniversariantes do dia
-    e envia email automaticamente para cada um com email cadastrado.
-    """
-    import smtplib, time, threading
+# Horário de Brasília (o Brasil não tem horário de verão desde 2019). O servidor
+# no Railway roda em UTC, então "9h" precisa ser calculado neste fuso.
+FUSO_BR = _tz(_td(hours=-3))
+HORA_ENVIO_PARABENS = 9          # a partir das 9h (Brasília)
+INTERVALO_VERIFICACAO = 30 * 60  # confere a cada 30 min (reenvia o que faltou após um restart)
+
+
+def _agora_br():
+    return _dt.now(FUSO_BR)
+
+
+def _smtp_cfg(cfg):
+    """Dados do SMTP das Configurações, ou None se não estiver configurado."""
+    host = (cfg.get("smtp_host") or "").strip()
+    usuario = (cfg.get("smtp_usuario") or "").strip()
+    senha = (cfg.get("smtp_senha") or "").strip()
+    if not host or not usuario or not senha:
+        return None
+    return {
+        "host": host, "porta": int(cfg.get("smtp_porta") or 587),
+        "usuario": usuario, "senha": senha,
+        "ssl": str(cfg.get("smtp_ssl", "")).lower() in ("1", "true", "sim"),
+        "remetente": cfg.get("smtp_email_remetente") or usuario,
+        "nome_remetente": cfg.get("smtp_nome_remetente") or cfg.get("empresa_nome") or "Oficina",
+    }
+
+
+def _abrir_smtp(s):
+    import smtplib
+    srv = smtplib.SMTP_SSL(s["host"], s["porta"], timeout=15) if s["ssl"] \
+        else smtplib.SMTP(s["host"], s["porta"], timeout=15)
+    if not s["ssl"]:
+        srv.starttls()
+    srv.login(s["usuario"], s["senha"])
+    return srv
+
+
+def _email_parabens(cfg, smtp, cliente, email_dest, hoje):
+    """Monta a mensagem de parabéns (mesmo layout no manual e no automático)."""
     from email.mime.text import MIMEText
     from email.mime.multipart import MIMEMultipart
-    from datetime import date, datetime, timedelta
+    from html import escape
+
+    empresa = escape(cfg.get("empresa_nome") or "Oficina")
+    tel = escape(cfg.get("empresa_telefone") or "")
+    nome = escape(((cliente.get("nome") or "").split() or ["Cliente"])[0].title())
+    idade = None
+    try:
+        idade = hoje.year - int(str(cliente.get("data_nascimento") or "")[:4])
+    except ValueError:
+        pass
+    frase_idade = (f"Neste dia especial em que você completa <strong>{idade} anos</strong>,<br>"
+                   if idade and 0 < idade < 120 else "Neste dia especial, ")
+
+    html = f"""<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto">
+      <div style="background:linear-gradient(135deg,#0d9488,#0f766e);padding:30px 24px;
+        border-radius:12px 12px 0 0;text-align:center">
+        <div style="font-size:3rem;margin-bottom:8px">🎂</div>
+        <h2 style="color:#fff;margin:0;font-size:1.4rem">Feliz Aniversário, {nome}!</h2>
+        <p style="color:#ccfbf1;margin:6px 0 0">De toda a equipe da {empresa}</p>
+      </div>
+      <div style="background:#fff;padding:28px 24px;border:1px solid #e0e0e0;
+        border-top:none;border-radius:0 0 12px 12px;text-align:center">
+        <p style="font-size:1.05rem;color:#333;line-height:1.7">
+          {frase_idade}gostaríamos de desejar muita saúde, alegria e prosperidade!<br>
+          Obrigado por confiar em nossos serviços. É sempre um prazer atendê-lo(a)! 🚗✨
+        </p>
+        {f'<p style="margin-top:16px;color:#555">Qualquer necessidade, estamos à disposição:<br><strong>{tel}</strong></p>' if tel else ""}
+        <hr style="border:none;border-top:1px solid #eee;margin:20px 0">
+        <p style="font-size:11px;color:#aaa">{empresa} — {hoje.strftime("%d/%m/%Y")}</p>
+      </div>
+    </div>"""
+
+    msg = MIMEMultipart("alternative")
+    msg["Subject"] = f"🎂 Feliz Aniversário, {nome}! — {cfg.get('empresa_nome') or 'Oficina'}"
+    msg["From"] = f"{smtp['nome_remetente']} <{smtp['remetente']}>"
+    msg["To"] = email_dest
+    msg.attach(MIMEText(html, "html", "utf-8"))
+    return msg
+
+
+def _registrar_comunicacao_parabens(cid, email, usuario_id, automatico, erro=None):
+    """Deixa o envio no histórico de comunicações do cliente."""
+    assunto = "Parabéns por email" + (" (automático)" if automatico else "")
+    descricao = (f"Falha ao enviar para {email}: {erro}" if erro
+                 else f"Email de aniversário enviado para {email}")
+    query("INSERT INTO clientes_comunicacoes (cliente_id, canal, assunto, descricao, usuario_id, criado_em) "
+          "VALUES (?,?,?,?,?,?)", (cid, "email", assunto, descricao, usuario_id, now()), commit=True)
+
+
+# =========================================================================
+# ENVIO AUTOMÁTICO DE PARABÉNS
+# =========================================================================
+
+def _datas_aniversario_hoje(hoje):
+    """MM-DD que fazem aniversário hoje (29/02 comemora em 28/02 em ano não bissexto)."""
+    datas = [hoje.strftime("%m-%d")]
+    bissexto = hoje.year % 4 == 0 and (hoje.year % 100 != 0 or hoje.year % 400 == 0)
+    if datas[0] == "02-28" and not bissexto:
+        datas.append("02-29")
+    return datas
+
+
+def _disparar_parabens():
+    """
+    Envia o email de parabéns aos aniversariantes de hoje que ainda não
+    receberam neste ano. Pode ser chamada várias vezes ao dia: cada cliente é
+    "reservado" com um UPDATE atômico em parabens_enviado_ano antes do envio,
+    então não há email duplicado (nem com dois processos rodando).
+    Retorna um resumo {enviados, falhas, motivo}.
+    """
+    import smtplib
+    from api.configuracoes import obter_config
+    cfg = obter_config()
+    if str(cfg.get("parabens_auto", "1")) == "0":
+        return {"enviados": 0, "falhas": 0, "motivo": "desativado"}
+    agora = _agora_br()
+    if agora.hour < HORA_ENVIO_PARABENS:
+        return {"enviados": 0, "falhas": 0, "motivo": "antes do horário"}
+    smtp = _smtp_cfg(cfg)
+    if not smtp:
+        return {"enviados": 0, "falhas": 0, "motivo": "SMTP não configurado"}
+
+    hoje = agora.date()
+    datas = _datas_aniversario_hoje(hoje)
+    pendentes = query(
+        "SELECT id, nome, email, data_nascimento, parabens_enviado_ano FROM clientes "
+        "WHERE email IS NOT NULL AND email != '' "
+        "AND data_nascimento IS NOT NULL AND data_nascimento != '' "
+        f"AND SUBSTR(data_nascimento, 6, 5) IN ({','.join('?' * len(datas))}) "
+        "AND (parabens_enviado_ano IS NULL OR parabens_enviado_ano < ?)",
+        (*datas, hoje.year))
+    if not pendentes:
+        return {"enviados": 0, "falhas": 0, "motivo": "nenhum pendente"}
+
+    try:
+        srv = _abrir_smtp(smtp)
+    except Exception as e:
+        # Servidor de email fora: nada é marcado, tenta de novo na próxima verificação
+        print(f"[PARABÉNS] Erro SMTP: {e}")
+        return {"enviados": 0, "falhas": 0, "motivo": f"erro SMTP: {e}"}
+
+    enviados = falhas = 0
+    try:
+        for c in pendentes:
+            reserva = query(
+                "UPDATE clientes SET parabens_enviado_ano=? WHERE id=? "
+                "AND (parabens_enviado_ano IS NULL OR parabens_enviado_ano < ?)",
+                (hoje.year, c["id"], hoje.year), commit=True)
+            if not reserva.get("rowcount"):
+                continue  # outro processo já enviou
+            email = c["email"].strip()
+            try:
+                srv.sendmail(smtp["remetente"], [email],
+                             _email_parabens(cfg, smtp, c, email, hoje).as_string())
+                _registrar_comunicacao_parabens(c["id"], email, None, automatico=True)
+                enviados += 1
+            except smtplib.SMTPServerDisconnected as e:
+                # Conexão caiu: desfaz a reserva e para; a próxima verificação retoma
+                query("UPDATE clientes SET parabens_enviado_ano=? WHERE id=?",
+                      (c.get("parabens_enviado_ano"), c["id"]), commit=True)
+                print(f"[PARABÉNS] Conexão SMTP caiu: {e}")
+                break
+            except Exception as e:
+                # Fica marcado mesmo com falha (ex.: email inválido) para não
+                # tentar a cada 30 min; a falha aparece no histórico do cliente.
+                _registrar_comunicacao_parabens(c["id"], email, None, automatico=True, erro=e)
+                falhas += 1
+    finally:
+        try:
+            srv.quit()
+        except Exception:
+            pass
+    print(f"[PARABÉNS] {hoje}: {enviados} enviado(s), {falhas} falha(s)")
+    return {"enviados": enviados, "falhas": falhas, "motivo": "ok"}
+
+
+def _enviar_parabens_automatico():
+    """Thread que confere os aniversariantes a cada 30 min (envia a partir das 9h)."""
+    import threading, time
 
     def _loop():
+        time.sleep(60)  # deixa o servidor terminar de subir
         while True:
-            agora = datetime.now()
-            alvo = agora.replace(hour=9, minute=0, second=0, microsecond=0)
-            if agora >= alvo:
-                alvo += timedelta(days=1)
-            time.sleep((alvo - agora).total_seconds())
-
             try:
                 _disparar_parabens()
             except Exception as e:
                 print(f"[PARABÉNS] Erro: {e}")
+            time.sleep(INTERVALO_VERIFICACAO)
 
     threading.Thread(target=_loop, daemon=True, name="parabens-diario").start()
-
-
-def _disparar_parabens():
-    """Busca aniversariantes do dia e envia email para cada um."""
-    import smtplib
-    from email.mime.text import MIMEText
-    from email.mime.multipart import MIMEMultipart
-    from datetime import date
-
-    # Importa obter_config dentro da função para evitar import circular
-    from api.configuracoes import obter_config
-    cfg = obter_config()
-
-    smtp_host = cfg.get("smtp_host", "").strip()
-    smtp_porta = int(cfg.get("smtp_porta") or 587)
-    smtp_user  = cfg.get("smtp_usuario", "").strip()
-    smtp_pass  = cfg.get("smtp_senha", "").strip()
-    smtp_ssl   = str(cfg.get("smtp_ssl", "")).lower() in ("1", "true", "sim")
-    email_rem  = cfg.get("smtp_email_remetente") or smtp_user
-    nome_rem   = cfg.get("smtp_nome_remetente") or cfg.get("empresa_nome") or "Oficina"
-    empresa    = cfg.get("empresa_nome") or "Oficina"
-    tel        = cfg.get("empresa_telefone") or ""
-
-    if not smtp_host or not smtp_user or not smtp_pass:
-        print("[PARABÉNS] SMTP não configurado — pulando envio automático")
-        return
-
-    hoje = date.today()
-    mes_dia = hoje.strftime("%m-%d")
-
-    # Busca clientes com aniversário hoje e email cadastrado
-    aniversariantes = query(
-        "SELECT id, nome, email, data_nascimento FROM clientes "
-        "WHERE email IS NOT NULL AND email != '' "
-        "AND data_nascimento IS NOT NULL AND data_nascimento != '' "
-        "AND SUBSTR(data_nascimento, 6, 5) = ?",
-        (mes_dia,))
-
-    if not aniversariantes:
-        print(f"[PARABÉNS] {hoje} — nenhum aniversariante com email")
-        return
-
-    print(f"[PARABÉNS] {hoje} — {len(aniversariantes)} aniversariante(s)")
-
-    try:
-        srv = smtplib.SMTP_SSL(smtp_host, smtp_porta, timeout=15) if smtp_ssl \
-              else smtplib.SMTP(smtp_host, smtp_porta, timeout=15)
-        if not smtp_ssl: srv.starttls()
-        srv.login(smtp_user, smtp_pass)
-
-        for c in aniversariantes:
-            try:
-                nome = (c["nome"] or "").split()[0]
-                ano_nasc = int(c["data_nascimento"][:4])
-                idade = hoje.year - ano_nasc
-                hoje_fmt = hoje.strftime("%d/%m/%Y")
-
-                html = f"""<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto">
-                  <div style="background:linear-gradient(135deg,#0d9488,#0f766e);padding:30px 24px;
-                    border-radius:12px 12px 0 0;text-align:center">
-                    <div style="font-size:3rem;margin-bottom:8px">🎂</div>
-                    <h2 style="color:#fff;margin:0;font-size:1.4rem">Feliz Aniversário, {nome}!</h2>
-                    <p style="color:#ccfbf1;margin:6px 0 0">De toda a equipe da {empresa}</p>
-                  </div>
-                  <div style="background:#fff;padding:28px 24px;border:1px solid #e0e0e0;
-                    border-top:none;border-radius:0 0 12px 12px;text-align:center">
-                    <p style="font-size:1.05rem;color:#333;line-height:1.7">
-                      Neste dia especial em que você completa <strong>{idade} anos</strong>,<br>
-                      gostaríamos de desejar muito saúde, alegria e prosperidade!<br>
-                      Obrigado por confiar em nossos serviços. É sempre um prazer atendê-lo(a)! 🚗✨
-                    </p>
-                    {f'<p style="margin-top:16px;color:#555">Qualquer necessidade, estamos à disposição:<br><strong>{tel}</strong></p>' if tel else ""}
-                    <hr style="border:none;border-top:1px solid #eee;margin:20px 0">
-                    <p style="font-size:11px;color:#aaa">{empresa} — {hoje_fmt}</p>
-                  </div>
-                </div>"""
-
-                msg = MIMEMultipart("alternative")
-                msg["Subject"] = f"🎂 Feliz Aniversário, {nome}! — {empresa}"
-                msg["From"] = f"{nome_rem} <{email_rem}>"
-                msg["To"] = c["email"]
-                msg.attach(MIMEText(html, "html", "utf-8"))
-                srv.sendmail(email_rem, [c["email"]], msg.as_string())
-                print(f"[PARABÉNS] Email enviado para {c['nome']} <{c['email']}>")
-            except Exception as e:
-                print(f"[PARABÉNS] Erro ao enviar para {c.get('nome')}: {e}")
-
-        srv.quit()
-    except Exception as e:
-        print(f"[PARABÉNS] Erro SMTP: {e}")
 
 
 # Inicia o agendador automático junto com o módulo

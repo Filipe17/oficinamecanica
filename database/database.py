@@ -706,6 +706,8 @@ def _migrar_colunas():
     _garantir_coluna("financeiro", "categoria", "TEXT")            # categoria da DRE
     _garantir_coluna("produtos", "produto_pai_id", "INTEGER")      # variação -> produto pai
     _garantir_coluna("produtos", "variacao_atributo", "TEXT")      # ex.: "Cor: Preto"
+    # Ano em que o cliente recebeu o email de parabéns (evita envio duplicado)
+    _garantir_coluna("clientes", "parabens_enviado_ano", "INTEGER")
     # Campos fiscais do serviço (antes ficavam em api/servicos.py)
     _garantir_coluna("servicos", "codigo_servico", "TEXT")
     _garantir_coluna("servicos", "iss_percentual", "REAL")
