@@ -38,6 +38,13 @@ CHAVES = ["empresa_nome", "empresa_cnpj", "empresa_telefone", "empresa_cep",
           "etiqueta_tipo", "etiqueta_mostrar_preco", "etiqueta_mostrar_barras",
           "etiqueta_mostrar_local", "etiqueta_mostrar_empresa"]
 
+# Segredos: nunca saem do servidor. O GET devolve só a MASCARA quando há valor
+# (a tela sabe que está "configurado") e o POST ignora a máscara (mantém o atual).
+SEGREDOS = {"smtp_senha", "nfe_token", "nfse_token", "boleto_token",
+            "boleto_banco_credenciais", "nfe_certificado_pfx", "nfce_certificado_pfx",
+            "nfe_certificado_senha", "nfce_csc"}
+MASCARA = "••••••••"
+
 # Limite da logo em base64 (~400 KB de imagem) para não inchar o banco/respostas.
 LIMITE_LOGO = 600_000
 
@@ -62,7 +69,12 @@ def marca():
 @configuracoes_bp.route("/api/configuracoes", methods=["GET"])
 @login_obrigatorio
 def obter():
-    return jsonify(obter_config())
+    """Configurações para as telas — segredos mascarados para qualquer perfil."""
+    c = obter_config()
+    for chave in SEGREDOS:
+        if c.get(chave):
+            c[chave] = MASCARA
+    return jsonify(c)
 
 
 @configuracoes_bp.route("/api/configuracoes", methods=["POST"])
@@ -78,6 +90,9 @@ def salvar():
         if chave not in d:
             continue
         valor = d.get(chave)
+        # Campo secreto que voltou com a máscara (ou com parte dela) = não foi alterado
+        if chave in SEGREDOS and isinstance(valor, str) and MASCARA[:4] in valor:
+            continue
         existe = query("SELECT id FROM configuracoes WHERE chave=?", (chave,), fetchone=True)
         if existe:
             query("UPDATE configuracoes SET valor=? WHERE id=?", (valor, existe["id"]), commit=True)
