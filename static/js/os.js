@@ -56,6 +56,11 @@
   } catch (_) {}
 
   let filtroStatus = "", busca = "";
+  // Filtro por mecânico (só para quem não é mecânico — o mecânico já vê só as dele).
+  // Fica salvo no navegador para o quadro abrir sempre do mesmo jeito.
+  const CHAVE_FILTRO_MEC = `os_filtro_mecanico_${EH_ORC ? "orc" : "os"}`;
+  let filtroMecanico = isMecanico ? "" : (localStorage.getItem(CHAVE_FILTRO_MEC) || "");
+  if (filtroMecanico && filtroMecanico !== "sem" && !mecanicos.some((m) => String(m.id) === filtroMecanico)) filtroMecanico = "";
   let itensAtuais = [];   // itens do editor aberto
   let pecasPreservadas = []; // itens não-produto (ex.: serviços) da OS aberta, mantidos ao salvar
 
@@ -74,6 +79,11 @@
           <option value="">Todos os status</option>
           ${STATUS.map((s) => `<option value="${s}">${STATUS_LABEL[s]}</option>`).join("")}
         </select>
+        ${!isMecanico ? `<select id="os-mecanico" class="toolbar__select" title="Filtrar por mecânico">
+          <option value="">Todos os mecânicos</option>
+          ${mecanicos.map((m) => `<option value="${m.id}" ${String(m.id) === filtroMecanico ? "selected" : ""}>${m.nome}</option>`).join("")}
+          <option value="sem" ${filtroMecanico === "sem" ? "selected" : ""}>Sem mecânico</option>
+        </select>` : ""}
         ${!EH_ORC ? `<div style="display:flex;gap:.3rem;margin-left:.5rem">
           <button id="btn-view-lista" class="btn btn--sm btn--primary" title="Visualização lista">
             <i class="fa-solid fa-list"></i>
@@ -91,6 +101,13 @@
   if (btnNovoOS) btnNovoOS.onclick = () => abrirEditor();
   document.getElementById("os-busca").oninput = debounce((e) => { busca = e.target.value.trim(); viewAtual === "kanban" ? carregarKanban() : carregar(); });
   document.getElementById("os-status").onchange = (e) => { filtroStatus = e.target.value; viewAtual === "kanban" ? carregarKanban() : carregar(); };
+  const selMecanico = document.getElementById("os-mecanico");
+  if (selMecanico) selMecanico.onchange = (e) => {
+    filtroMecanico = e.target.value;
+    if (filtroMecanico) localStorage.setItem(CHAVE_FILTRO_MEC, filtroMecanico);
+    else localStorage.removeItem(CHAVE_FILTRO_MEC);
+    viewAtual === "kanban" ? carregarKanban() : carregar();
+  };
 
   let viewAtual = "lista";
 
@@ -113,6 +130,7 @@
     const p = new URLSearchParams({ orcamento: EH_ORC });
     if (filtroStatus) p.set("status", filtroStatus);
     if (busca) p.set("q", busca);
+    if (filtroMecanico) p.set("mecanico", filtroMecanico);
     const alvo = document.getElementById("os-tabela");
     alvo.innerHTML = `<div class="loading"><i class="fa-solid fa-spinner spin"></i></div>`;
     try {
@@ -832,6 +850,7 @@
       // Carrega todas as OS abertas (sem filtro de status para preencher todas as colunas)
       const params = new URLSearchParams({ orcamento: "0", por_pagina: "500" });
       if (busca) params.set("q", busca);
+      if (filtroMecanico) params.set("mecanico", filtroMecanico);
       const r = await API.get(`/api/os?${params}`);
       const lista = (r.dados || []).filter((o) =>
         !["finalizada","cancelada"].includes(o.status));
@@ -1371,12 +1390,13 @@
     // dele). Não mexe enquanto um card está sendo arrastado.
     if (viewAtual === "kanban") {
       if (document.querySelector(".dragging")) return;
-      if (window.OSSync && !(await OSSync.mudou({ orcamento: "0", q: busca || "", v: "kanban" }))) return;
+      if (window.OSSync && !(await OSSync.mudou({ orcamento: "0", q: busca || "", mecanico: filtroMecanico, v: "kanban" }))) return;
       return carregarKanban(true);
     }
     const p = new URLSearchParams({ orcamento: EH_ORC });
     if (filtroStatus) p.set("status", filtroStatus);
     if (busca) p.set("q", busca);
+    if (filtroMecanico) p.set("mecanico", filtroMecanico);
     // Só baixa a lista inteira quando algo mudou (consulta leve a cada 3s)
     if (window.OSSync && !(await OSSync.mudou(Object.fromEntries(p)))) return;
     try {

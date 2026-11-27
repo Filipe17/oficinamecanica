@@ -10,8 +10,7 @@
 *Funcionalidades mais pedidas por clientes de oficina*
 
 1. ✅ **Histórico completo do veículo** — Veículos → botão *Histórico*: linha do tempo das OS, peças, serviços, KM de entrada de cada OS, média de km/mês e impressão.
-2. 🟨 **Controle de garantia** — tela *Garantias* lista vigentes/vencidas com contagem de dias e marca as vencidas sozinha.
-   *Falta:* alerta ativo (dashboard/aviso) quando uma garantia estiver para vencer.
+2. ✅ **Controle de garantia** — tela *Garantias* (vigentes/vencidas/acionadas, marca as vencidas sozinha) e card no Dashboard com as garantias que vencem nos próximos 15 dias, com aviso pronto no WhatsApp.
 3. ✅ **OS de retorno por garantia** — botão *OS Retorno* na OS finalizada cria nova OS vinculada à original e à garantia.
 4. ✅ **Foto do veículo na entrada** — botão *Fotos* na OS (registro de danos com descrição).
 5. 🟨 **Aniversário do cliente** — data de nascimento no cadastro e card de aniversariantes da semana no Dashboard.
@@ -27,8 +26,7 @@
 9. ⬜ **Comissão sobre recebimento** — hoje a comissão é gerada só na finalização da OS.
 10. ⬜ **Conciliação bancária** — comparar extrato do banco (OFX) com o financeiro do sistema.
 11. ⬜ **Programa de fidelidade** — pontos por serviço.
-12. 🟨 **Filtro Kanban por mecânico** — o mecânico já vê só as próprias OS (lista e Kanban).
-    *Falta:* filtro por mecânico para administrador/gerente.
+12. ✅ **Filtro Kanban por mecânico** — o mecânico vê só as próprias OS; os demais perfis têm o filtro *Mecânico* (inclui "Sem mecânico") na lista e no Kanban, lembrado pelo navegador.
 
 ---
 

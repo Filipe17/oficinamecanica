@@ -196,6 +196,14 @@ def listar():
     if session.get("perfil") == "mecanico" and not notif:
         where.append("o.mecanico_id = ?")
         params.append(session.get("user_id"))
+    else:
+        # Filtro por mecânico (admin/gerente/atendente): ?mecanico=<id> ou ?mecanico=sem
+        mec = request.args.get("mecanico", "").strip()
+        if mec == "sem":
+            where.append("o.mecanico_id IS NULL")
+        elif mec.isdigit():
+            where.append("o.mecanico_id = ?")
+            params.append(int(mec))
 
     clausula = "WHERE " + " AND ".join(where)
 
