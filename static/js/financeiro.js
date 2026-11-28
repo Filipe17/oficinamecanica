@@ -355,13 +355,22 @@
     };
   }
 
-  async function carregar() {
+  // Assinatura da última lista desenhada: a atualização automática só redesenha
+  // quando algo mudou (antes trocava tudo por um spinner a cada 10 s = "piscar").
+  let ultimaAssinatura = "";
+
+  async function carregar(silencioso = false) {
     if (tipo === "projecao") return carregarProjecao();
     if (tipo === "conciliacao") return carregarConciliacao();
     const alvo = document.getElementById("fin-tabela");
-    alvo.innerHTML = `<div class="loading"><i class="fa-solid fa-spinner spin"></i></div>`;
+    const tipoPedido = tipo;
+    if (!silencioso) alvo.innerHTML = `<div class="loading"><i class="fa-solid fa-spinner spin"></i></div>`;
     try {
       const r = await API.get(`/api/financeiro?tipo=${tipo}`);
+      if (tipoPedido !== tipo) return;  // trocou de aba durante a consulta
+      const assinatura = tipo + JSON.stringify(r);
+      if (silencioso && assinatura === ultimaAssinatura) return;  // nada mudou: não mexe na tela
+      ultimaAssinatura = assinatura;
       const lista = r.dados || [], t = r.totais || {};
       cache = lista;
       document.getElementById("fin-totais").innerHTML = `
@@ -647,6 +656,14 @@
     },
   };
 
-  window.__recarregar = carregar;
+  // Atualização automática (app.js chama a cada ~10 s e ao voltar para a janela).
+  // Fluxo projetado e Conciliação só mudam por ação do usuário (e já recarregam
+  // depois de cada ação): não atualizam sozinhos, senão perderiam o arquivo
+  // escolhido, as linhas abertas etc. Com uma janela aberta (ex.: baixa), espera.
+  window.__recarregar = () => {
+    if (tipo === "projecao" || tipo === "conciliacao") return;
+    if (document.getElementById("modal-atual")) return;
+    return carregar(true);
+  };
   carregar();
 })();
