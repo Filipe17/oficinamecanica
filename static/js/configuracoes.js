@@ -390,19 +390,38 @@
 
       <h3 style="margin:22px 0 4px;font-size:15px">Backup do Banco de Dados</h3>
       <p class="text-muted" style="margin:0 0 12px;font-size:13px">
-        O sistema gera um backup automático todos os dias às 23h e mantém os últimos 7 arquivos.
-        Baixe o backup e salve em um HD externo ou no Google Drive para segurança.
+        O sistema gera um backup automático todos os dias às 23h (horário de Brasília) e mantém os últimos 7 arquivos no servidor.
+        <strong>No Railway o disco do servidor é apagado a cada atualização</strong>: ative o envio por e-mail abaixo
+        para que cada backup fique guardado fora do servidor.
       </p>
+      <div class="form-grid" id="cfg-form-backup" style="margin-bottom:.75rem">
+        <div class="field"><label>Enviar backup diário por e-mail</label>
+          <select name="backup_email_ativo">
+            <option value="0" ${(c.backup_email_ativo || "0") !== "1" ? "selected" : ""}>Não</option>
+            <option value="1" ${c.backup_email_ativo === "1" ? "selected" : ""}>Sim — enviar compactado todo dia</option>
+          </select></div>
+        <div class="field"><label>E-mail(s) que recebem o backup <span class="text-muted" style="font-weight:400">(separe por vírgula)</span></label>
+          <input name="backup_email_destino" value="${c.backup_email_destino || ""}" placeholder="dono@empresa.com.br, contador@escritorio.com.br"></div>
+        <div class="field col-2"><small class="text-muted">Usa o servidor SMTP da seção Email. O arquivo vai compactado (.sql.gz);
+          se passar de 20 MB, vai um aviso para baixar pelo sistema. Use um e-mail que não seja o mesmo do servidor de envio, de preferência.</small></div>
+      </div>
+      <div id="cfg-backup-situacao" style="font-size:.82rem;margin-bottom:.75rem;padding:.6rem .8rem;border-radius:8px;background:var(--bg-alt,#f8f9fa)">
+        <div><b>Último backup:</b> ${c.backup_ultimo_resultado ? String(c.backup_ultimo_resultado).replace(/</g, "&lt;") : "nenhum registrado ainda"}</div>
+        <div><b>Último envio por e-mail:</b> ${c.backup_envio_resultado ? String(c.backup_envio_resultado).replace(/</g, "&lt;") : "nenhum ainda"}</div>
+      </div>
       <div style="display:flex;gap:.75rem;flex-wrap:wrap;align-items:center;margin-bottom:1rem">
         <button class="btn btn--outline" id="cfg-backup-gerar">
           <i class="fa-solid fa-database"></i> Gerar backup agora
         </button>
+        <button class="btn btn--outline" id="cfg-backup-email" title="Gera um backup agora e envia para os e-mails acima (salve as configurações antes)">
+          <i class="fa-solid fa-envelope"></i> Enviar backup por e-mail agora
+        </button>
         <button class="btn btn--ghost" id="cfg-backup-listar">
           <i class="fa-solid fa-list"></i> Ver backups disponíveis
         </button>
-        <label class="btn btn--outline" style="cursor:pointer" title="Selecionar arquivo .sql do computador para restaurar">
+        <label class="btn btn--outline" style="cursor:pointer" title="Selecionar o arquivo .sql ou .sql.gz (recebido por e-mail) para restaurar">
           <i class="fa-solid fa-folder-open"></i> Restaurar de arquivo
-          <input type="file" id="cfg-backup-upload" accept=".sql" style="display:none">
+          <input type="file" id="cfg-backup-upload" accept=".sql,.gz" style="display:none">
         </label>
         <span id="cfg-backup-status" style="font-size:.85rem;color:var(--text-muted)"></span>
       </div>
@@ -522,8 +541,34 @@
   provedorFiscal?.addEventListener("change", aplicarProvedor);
   aplicarProvedor();
 
+  // Backup por e-mail agora (teste da configuração)
+  const btnBackupEmail = document.getElementById("cfg-backup-email");
+  if (btnBackupEmail) btnBackupEmail.onclick = async () => {
+    if (!confirm("Gerar um backup agora e enviar para os e-mails configurados?\n(Salve as configurações antes, se acabou de alterá-las.)")) return;
+    const st = document.getElementById("cfg-backup-status");
+    btnBackupEmail.disabled = true;
+    st.textContent = "Gerando e enviando backup…";
+    try {
+      const r = await API.post("/api/backup/enviar-email", {});
+      toast("Backup enviado por e-mail");
+      st.textContent = r.mensagem || "";
+    } catch (e) {
+      toast(e.message, "error");
+      st.textContent = e.message;
+    } finally {
+      btnBackupEmail.disabled = false;
+      try {
+        const s2 = await API.get("/api/backup/status");
+        const sit = document.getElementById("cfg-backup-situacao");
+        const t = (v, padrao) => (v ? String(v).replace(/</g, "&lt;") : padrao);
+        if (sit) sit.innerHTML = `<div><b>Último backup:</b> ${t(s2.ultimo_backup, "nenhum registrado ainda")}</div>
+          <div><b>Último envio por e-mail:</b> ${t(s2.ultimo_envio, "nenhum ainda")}</div>`;
+      } catch (_) {}
+    }
+  };
+
   document.getElementById("cfg-salvar").onclick = async () => {
-    const val = (n) => (document.querySelector(`#cfg-form [name="${n}"], #cfg-form-modo [name="${n}"], #cfg-form-fiscal [name="${n}"], #cfg-form-nfce [name="${n}"], #cfg-form-boleto [name="${n}"], #cfg-form-smtp [name="${n}"], #cfg-form-etiqueta [name="${n}"], #cfg-form-nfse [name="${n}"], #cfg-form-provedor [name="${n}"]`)?.value || "").trim();
+    const val = (n) => (document.querySelector(`#cfg-form [name="${n}"], #cfg-form-modo [name="${n}"], #cfg-form-fiscal [name="${n}"], #cfg-form-nfce [name="${n}"], #cfg-form-boleto [name="${n}"], #cfg-form-smtp [name="${n}"], #cfg-form-etiqueta [name="${n}"], #cfg-form-nfse [name="${n}"], #cfg-form-provedor [name="${n}"], #cfg-form-backup [name="${n}"]`)?.value || "").trim();
     const dados = {
       empresa_nome: val("empresa_nome"),
       empresa_cnpj: val("empresa_cnpj"),
@@ -550,6 +595,8 @@
       nfce_csc: val("nfce_csc"),
       nfce_csc_id: val("nfce_csc_id"),
       nfce_ambiente: val("nfce_ambiente"),
+      backup_email_ativo: val("backup_email_ativo"),
+      backup_email_destino: val("backup_email_destino"),
       fiscal_provedor: val("fiscal_provedor"),
       brasilnfe_token: val("brasilnfe_token"),
       fiscal_csosn_padrao: val("fiscal_csosn_padrao"),

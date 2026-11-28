@@ -39,6 +39,8 @@ CHAVES = ["empresa_nome", "empresa_cnpj", "empresa_telefone", "empresa_cep",
           "parabens_auto",
           # Quando liberar a comissão do mecânico: "finalizacao" (padrão) ou "recebimento"
           "comissao_momento",
+          # Cópia do backup diário por e-mail (fora do servidor)
+          "backup_email_ativo", "backup_email_destino",
           # Programa de fidelidade (pontos -> saldo a favor do cliente)
           "fidelidade_ativo", "fidelidade_reais_por_ponto", "fidelidade_valor_ponto",
           "fidelidade_minimo_resgate",
@@ -224,17 +226,120 @@ def _gerar_backup():
         return None, str(e)
 
 
+# -------------------------------------------------------------------------
+# Cópia do backup FORA do servidor (por e-mail)
+# -------------------------------------------------------------------------
+# O disco do Railway é apagado a cada deploy: o backup só está seguro quando
+# sai do servidor. Cada backup diário vai compactado (.sql.gz) para o e-mail
+# configurado, usando o SMTP das Configurações.
+LIMITE_ANEXO = 20 * 1024 * 1024   # maioria dos provedores aceita até ~20-25 MB
+
+
+def _gravar_status(chave, valor):
+    """Guarda um status interno (último backup, último envio) em configuracoes."""
+    if query("SELECT id FROM configuracoes WHERE chave=?", (chave,), fetchone=True):
+        query("UPDATE configuracoes SET valor=? WHERE chave=?", (valor, chave), commit=True)
+    else:
+        query("INSERT INTO configuracoes (chave, valor) VALUES (?,?)", (chave, valor), commit=True)
+
+
+def _tamanho_legivel(n):
+    return f"{n/1024/1024:.2f} MB" if n > 1024 * 1024 else f"{n/1024:.1f} KB"
+
+
+def _enviar_backup_email(caminho, forcar=False):
+    """
+    Envia o arquivo de backup compactado por e-mail. Retorna (ok, mensagem).
+    Sem e-mail configurado (ou envio desativado) não faz nada, a menos que forcar=True.
+    """
+    import gzip
+    from email.mime.application import MIMEApplication
+    from email.mime.multipart import MIMEMultipart
+    from email.mime.text import MIMEText
+    from api.clientes import _smtp_cfg, _abrir_smtp
+
+    cfg = obter_config()
+    destinos = [e.strip() for e in (cfg.get("backup_email_destino") or "").replace(";", ",").split(",")
+                if "@" in e]
+    if not forcar and str(cfg.get("backup_email_ativo") or "0") != "1":
+        return False, "envio por e-mail desativado"
+    if not destinos:
+        return False, "informe o e-mail que recebe os backups"
+    smtp = _smtp_cfg(cfg)
+    if not smtp:
+        return False, "configure o SMTP (seção Email) para enviar o backup"
+
+    bruto = Path(caminho).read_bytes()
+    compactado = gzip.compress(bruto)
+    nome = Path(caminho).name + ".gz"
+    empresa = cfg.get("empresa_nome") or "Oficina"
+    data = datetime.now().strftime("%d/%m/%Y %H:%M")
+    grande = len(compactado) > LIMITE_ANEXO
+
+    msg = MIMEMultipart()
+    msg["Subject"] = f"Backup do sistema — {empresa} — {data} ({_tamanho_legivel(len(compactado))})"
+    msg["From"] = f"{smtp['nome_remetente']} <{smtp['remetente']}>"
+    msg["To"] = ", ".join(destinos)
+    if grande:
+        texto = (f"O backup de {data} ficou com {_tamanho_legivel(len(compactado))} compactado, acima do "
+                 f"limite de anexo do e-mail. Ele foi gerado no servidor ({Path(caminho).name}): baixe-o em "
+                 f"Configurações → Backup do Banco de Dados e guarde em local seguro.")
+    else:
+        texto = (f"Backup automático do banco de dados de {empresa}, gerado em {data}.\n\n"
+                 f"Arquivo: {nome} ({_tamanho_legivel(len(compactado))}, original {_tamanho_legivel(len(bruto))}).\n"
+                 f"Guarde este e-mail. Para restaurar: Configurações → Backup do Banco de Dados → "
+                 f"Restaurar de arquivo, e escolha o .sql.gz (não precisa descompactar).")
+    msg.attach(MIMEText(texto, "plain", "utf-8"))
+    if not grande:
+        anexo = MIMEApplication(compactado, Name=nome)
+        anexo["Content-Disposition"] = f'attachment; filename="{nome}"'
+        msg.attach(anexo)
+    try:
+        srv = _abrir_smtp(smtp)
+        srv.sendmail(smtp["remetente"], destinos, msg.as_string())
+        srv.quit()
+    except Exception as e:
+        return False, f"falha ao enviar e-mail: {e}"
+    if grande:
+        return False, f"backup grande demais para anexo ({_tamanho_legivel(len(compactado))}): aviso enviado"
+    return True, f"enviado para {', '.join(destinos)} ({_tamanho_legivel(len(compactado))})"
+
+
+def _rotina_backup(origem="automatico", enviar=True, forcar_envio=False):
+    """Gera o backup, envia por e-mail e grava o resultado para a tela mostrar."""
+    agora = datetime.now().strftime("%d/%m/%Y %H:%M")
+    caminho, erro = _gerar_backup()
+    if not caminho:
+        _gravar_status("backup_ultimo_resultado", f"{agora} — ERRO ({origem}): {erro}")
+        print(f"[BACKUP] Erro: {erro}")
+        return None, erro, None
+    tam = _tamanho_legivel(Path(caminho).stat().st_size)
+    _gravar_status("backup_ultimo_resultado", f"{agora} — ok ({origem}): {Path(caminho).name}, {tam}")
+    envio = None
+    if enviar:
+        ok, envio = _enviar_backup_email(caminho, forcar=forcar_envio)
+        if ok or forcar_envio or "desativado" not in envio:
+            _gravar_status("backup_envio_resultado", f"{agora} — {'ok' if ok else 'NÃO ENVIADO'}: {envio}")
+    print(f"[BACKUP] OK: {caminho}" + (f" | e-mail: {envio}" if envio else ""))
+    return caminho, None, envio
+
+
 def _agendar_backup_diario():
+    """Todo dia às 23h no horário de Brasília (o servidor do Railway roda em UTC)."""
+    from datetime import timedelta, timezone
+    fuso_br = timezone(timedelta(hours=-3))
+
     def _loop():
         while True:
-            from datetime import timedelta
-            agora = datetime.now()
+            agora = datetime.now(fuso_br)
             alvo = agora.replace(hour=23, minute=0, second=0, microsecond=0)
             if agora >= alvo:
                 alvo += timedelta(days=1)
             time.sleep((alvo - agora).total_seconds())
-            caminho, erro = _gerar_backup()
-            print(f"[BACKUP] {'OK: ' + caminho if caminho else 'Erro: ' + erro}")
+            try:
+                _rotina_backup("automático")
+            except Exception as e:
+                print(f"[BACKUP] Erro inesperado: {e}")
     threading.Thread(target=_loop, daemon=True, name="backup-diario").start()
 
 _agendar_backup_diario()
@@ -244,7 +349,7 @@ _agendar_backup_diario()
 @login_obrigatorio
 @perfil_permitido("administrador")
 def gerar_backup_manual():
-    caminho, erro = _gerar_backup()
+    caminho, erro, _ = _rotina_backup("manual", enviar=False)
     if erro:
         return jsonify({"erro": erro}), 500
     tamanho = Path(caminho).stat().st_size
@@ -253,6 +358,28 @@ def gerar_backup_manual():
         "arquivo": Path(caminho).name,
         "tamanho": f"{tamanho/1024/1024:.2f} MB" if tamanho > 1024*1024 else f"{tamanho/1024:.1f} KB",
     })
+
+
+@configuracoes_bp.route("/api/backup/enviar-email", methods=["POST"])
+@login_obrigatorio
+@perfil_permitido("administrador")
+def enviar_backup_email_agora():
+    """Gera um backup e envia por e-mail agora (para testar a configuração)."""
+    caminho, erro, envio = _rotina_backup("manual", enviar=True, forcar_envio=True)
+    if erro:
+        return jsonify({"erro": f"Backup não gerado: {erro}"}), 500
+    ok = envio and envio.startswith("enviado")
+    registrar_log(session["user_id"], "backup_email", envio or "")
+    return jsonify({"ok": bool(ok), "mensagem": envio}), (200 if ok else 400)
+
+
+@configuracoes_bp.route("/api/backup/status", methods=["GET"])
+@login_obrigatorio
+@perfil_permitido("administrador")
+def status_backup():
+    c = obter_config()
+    return jsonify({"ultimo_backup": c.get("backup_ultimo_resultado"),
+                    "ultimo_envio": c.get("backup_envio_resultado")})
 
 
 @configuracoes_bp.route("/api/backup/listar", methods=["GET"])
@@ -384,8 +511,9 @@ def restaurar_backup_upload():
         return jsonify({"erro": "Nenhum arquivo enviado"}), 400
 
     arq = request.files["arquivo"]
-    if not arq.filename.endswith(".sql"):
-        return jsonify({"erro": "Apenas arquivos .sql são aceitos"}), 400
+    nome_arq = (arq.filename or "").lower()
+    if not (nome_arq.endswith(".sql") or nome_arq.endswith(".sql.gz")):
+        return jsonify({"erro": "Envie o arquivo .sql ou .sql.gz do backup"}), 400
 
     db_url = os.getenv("DATABASE_URL", "")
     if not db_url:
@@ -400,7 +528,15 @@ def restaurar_backup_upload():
     from datetime import datetime as _dt
     agora = _dt.now().strftime("%Y%m%d_%H%M%S")
     tmp = BACKUP_DIR / f"upload_{agora}.sql"
-    arq.save(str(tmp))
+    if nome_arq.endswith(".gz"):
+        # Backup recebido por e-mail (.sql.gz): descompacta antes de restaurar
+        import gzip
+        try:
+            tmp.write_bytes(gzip.decompress(arq.read()))
+        except (OSError, EOFError) as e:
+            return jsonify({"erro": f"Arquivo .gz inválido: {e}"}), 400
+    else:
+        arq.save(str(tmp))
 
     # 2) Gera backup de segurança antes de restaurar
     backup_seguranca, erro_seg = _gerar_backup()
