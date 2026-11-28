@@ -299,7 +299,7 @@
   async function renderSilencioso() {
     const alvo = document.getElementById("ag-conteudo");
     if (!alvo) return;
-    if (document.querySelector(".modal-overlay")) return; // modal aberto, não interrompe
+    if (document.getElementById("modal-atual")) return; // modal aberto, não interrompe
     try {
       await carregar();
       alvo.innerHTML = modo === "lista" ? renderLista() : renderCalendario();

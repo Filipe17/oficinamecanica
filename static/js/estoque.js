@@ -35,8 +35,8 @@
 
   document.getElementById("btn-mov").onclick = abrirMovimento;
 
-  async function render(aba) {
-    alvo.innerHTML = `<div class="loading"><i class="fa-solid fa-spinner spin"></i></div>`;
+  async function render(aba, silencioso = false) {
+    if (!silencioso) alvo.innerHTML = `<div class="loading"><i class="fa-solid fa-spinner spin"></i></div>`;
     try {
       if (aba === "alertas") return renderAlertas();
       if (aba === "sugestao") return renderSugestao();
@@ -623,6 +623,14 @@ Esta ação atualiza o estoque atual para os valores contados.`)) return;
     };
   }
 
-  window.__recarregar = () => document.querySelector(".tab.active")?.click();
+  // Atualização automática (app.js, ~10 s): antes clicava na aba ativa, o que
+  // mostrava o spinner e apagava o que estava sendo digitado (ex.: contagem do
+  // Inventário). Agora só Alertas e Movimentações se atualizam, sem spinner, e
+  // nunca com uma janela aberta.
+  window.__recarregar = () => {
+    if (document.getElementById("modal-atual")) return;
+    const aba = document.querySelector("#tabs .tab.active")?.dataset.aba;
+    if (aba === "alertas" || aba === "mov") return render(aba, true);
+  };
   render("alertas");
 })();

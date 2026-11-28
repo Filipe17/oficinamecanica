@@ -45,12 +45,17 @@
   let _statusAtual = "pendente";
   let _lista = [];
 
-  async function carregar() {
+  // Atualização automática: sem spinner e só redesenha quando os dados mudam
+  let _assinaturaAuto = "";
+  async function carregar(silencioso = false) {
     const intervalo = document.getElementById("lmb-intervalo").value || 180;
     const alvo = document.getElementById("lmb-tabela");
-    alvo.innerHTML = `<div class="loading"><i class="fa-solid fa-spinner spin"></i></div>`;
+    if (!silencioso) alvo.innerHTML = `<div class="loading"><i class="fa-solid fa-spinner spin"></i></div>`;
     try {
       const r = await API.get(`/api/lembretes?status=${_statusAtual}&intervalo=${intervalo}`);
+      const _assin = JSON.stringify(r);
+      if (silencioso && _assin === _assinaturaAuto) return;
+      _assinaturaAuto = _assin;
       _lista = r.dados || [];
 
       // Cards de resumo
@@ -144,7 +149,7 @@
     carregar();
   });
 
-  document.getElementById("lmb-atualizar").onclick = carregar;
+  document.getElementById("lmb-atualizar").onclick = () => carregar();
 
   window.__lmb = {
     async regWpp(id) {
@@ -241,6 +246,9 @@
     },
   };
 
-  window.__recarregar = carregar;
+  window.__recarregar = () => {
+    if (document.getElementById("modal-atual")) return;  // não mexe com janela aberta
+    return carregar(true);
+  };
   carregar();
 })();

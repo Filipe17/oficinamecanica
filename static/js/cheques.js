@@ -68,11 +68,16 @@
     } catch (_) {}
   }
 
-  async function carregar() {
+  // Atualização automática: sem spinner e só redesenha quando os dados mudam
+  let _assinaturaAuto = "";
+  async function carregar(silencioso = false) {
     const alvo = document.getElementById("ch-conteudo");
-    alvo.innerHTML = `<div class="loading"><i class="fa-solid fa-spinner spin"></i></div>`;
+    if (!silencioso) alvo.innerHTML = `<div class="loading"><i class="fa-solid fa-spinner spin"></i></div>`;
     try {
       const r = await API.get(`/api/cheques?tipo=${tipo}`);
+      const _assin = JSON.stringify(r);
+      if (silencioso && _assin === _assinaturaAuto) return;
+      _assinaturaAuto = _assin;
       cache = r.dados || [];
       resumo();
       if (!cache.length) {
@@ -182,6 +187,9 @@
     },
   };
 
-  window.__recarregar = carregar;
+  window.__recarregar = () => {
+    if (document.getElementById("modal-atual")) return;  // não mexe com janela aberta
+    return carregar(true);
+  };
   carregar();
 })();

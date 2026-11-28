@@ -85,11 +85,17 @@
   let _selecionados = new Set();
 
   // Carrega produtos
-  async function carregar() {
+  let _assinatura = "";
+  async function carregar(silencioso = false) {
     try {
       const r = await API.get("/api/produtos?por_pagina=1000");
-      _produtos = (r.dados || []).filter((p) => !p.produto_pai_id); // exclui variações
-      renderLista(_produtos);
+      const novos = (r.dados || []).filter((p) => !p.produto_pai_id); // exclui variações
+      // Atualização automática: só redesenha se os produtos mudaram, mantendo a busca
+      const assinatura = JSON.stringify(novos);
+      if (silencioso && assinatura === _assinatura) return;
+      _assinatura = assinatura;
+      _produtos = novos;
+      renderLista(filtrarProdutos());
     } catch(e) {
       document.getElementById("etq-lista").innerHTML =
         `<div class="empty"><i class="fa-solid fa-triangle-exclamation"></i>${e.message}</div>`;
@@ -159,17 +165,17 @@
     if (all) all.checked = n > 0 && n === _produtos.length;
   }
 
-  // Busca
-  document.getElementById("etq-busca").oninput = debounce((e) => {
-    const q = e.target.value.trim().toLowerCase();
-    const filtrado = q
+  // Busca — o filtro fica numa função para a atualização automática reaplicá-lo
+  function filtrarProdutos() {
+    const q = (document.getElementById("etq-busca")?.value || "").trim().toLowerCase();
+    return q
       ? _produtos.filter((p) =>
           (p.nome||"").toLowerCase().includes(q) ||
           (p.codigo||"").toLowerCase().includes(q) ||
           (p.categoria||"").toLowerCase().includes(q))
       : _produtos;
-    renderLista(filtrado);
-  });
+  }
+  document.getElementById("etq-busca").oninput = debounce(() => renderLista(filtrarProdutos()));
 
   // Botões de seleção
   document.getElementById("etq-sel-novos").onclick = () => {
@@ -330,6 +336,9 @@
     },
   };
 
-  window.__recarregar = carregar;
+  window.__recarregar = () => {
+    if (document.getElementById("modal-atual")) return;
+    return carregar(true);
+  };
   carregar();
 })();
