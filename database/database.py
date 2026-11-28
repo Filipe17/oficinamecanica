@@ -566,6 +566,14 @@ def init_db():
             usuario_id INTEGER,
             criado_em TEXT
         )""",
+        # ---------------- Tentativas de login (bloqueio temporário) ----------------
+        f"""CREATE TABLE IF NOT EXISTS login_tentativas (
+            id {pk},
+            chave TEXT NOT NULL,              -- 'u:<login>' ou 'ip:<endereço>'
+            falhas INTEGER DEFAULT 0,
+            primeira_falha TEXT,              -- início da janela de contagem
+            bloqueado_ate TEXT                -- bloqueado até esta data/hora (NULL = livre)
+        )""",
         # ---------------- Programa de fidelidade (pontos) ----------------
         f"""CREATE TABLE IF NOT EXISTS fidelidade_mov (
             id {pk},

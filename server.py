@@ -62,9 +62,62 @@ BACKUP_DIR = os.path.join(BASE_DIR, "backup")
 # -------------------------------------------------------------------------
 app = Flask(__name__, static_folder=None)   # static próprio, tratado abaixo
 
-# Chave usada para assinar o cookie de sessão. Em produção, defina SECRET_KEY.
-app.secret_key = os.getenv("SECRET_KEY", "troque-esta-chave-em-producao")
+# Railway (sempre HTTPS) e produção em geral (Railway ou PostgreSQL configurado)
+NO_RAILWAY = bool(os.getenv("RAILWAY_ENVIRONMENT") or os.getenv("RAILWAY_ENVIRONMENT_NAME")
+                  or os.getenv("RAILWAY_PROJECT_ID"))
+EM_PRODUCAO = NO_RAILWAY or bool(os.getenv("DATABASE_URL"))
+
+
+def _chave_secreta():
+    """
+    Chave que assina o cookie de sessão e o token do Caixa. Quem souber a
+    chave consegue se passar por qualquer usuário, então NUNCA usamos um texto
+    fixo: sem SECRET_KEY (ou com o texto de exemplo), gera uma chave aleatória
+    e guarda em .secret_key. No Railway esse arquivo some a cada deploy (todos
+    precisam entrar de novo) — por isso o aviso pede para definir SECRET_KEY.
+    """
+    import secrets
+    exemplos = {"", "troque-esta-chave-em-producao", "troque-esta-chave-por-uma-aleatoria-e-longa"}
+    chave = (os.getenv("SECRET_KEY") or "").strip()
+    if chave not in exemplos:
+        if len(chave) < 16:
+            print("[SEGURANÇA] SECRET_KEY muito curta: use pelo menos 32 caracteres aleatórios.")
+        return chave
+    arquivo = os.path.join(BASE_DIR, ".secret_key")
+    try:
+        with open(arquivo, encoding="utf-8") as f:
+            salva = f.read().strip()
+        if len(salva) >= 32:
+            chave = salva
+    except OSError:
+        pass
+    if not chave:
+        chave = secrets.token_hex(32)
+        try:
+            with open(arquivo, "w", encoding="utf-8") as f:
+                f.write(chave)
+            os.chmod(arquivo, 0o600)
+        except OSError:
+            pass  # sem disco gravável: vale só enquanto o processo estiver no ar
+    if EM_PRODUCAO:
+        print("=" * 70)
+        print("[SEGURANÇA] SECRET_KEY não definida. Usando chave aleatória temporária:")
+        print("            a cada deploy/reinício todos terão que entrar de novo.")
+        print("            Defina SECRET_KEY nas variáveis do Railway (texto longo e aleatório).")
+        print("=" * 70)
+    return chave
+
+
+app.secret_key = _chave_secreta()
 app.permanent_session_lifetime = timedelta(days=30)   # "lembrar acesso"
+# Cookie da sessão: não vai em requisições disparadas por outros sites (CSRF),
+# não é lido por JavaScript e, em produção (HTTPS), só trafega criptografado.
+app.config.update(
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_HTTPONLY=True,
+    # Secure só no Railway (HTTPS); fora dele pode ser forçado com SESSION_COOKIE_SECURE=1
+    SESSION_COOKIE_SECURE=(os.getenv("SESSION_COOKIE_SECURE", "1" if NO_RAILWAY else "0") == "1"),
+)
 
 # Registro dos Blueprints (cada módulo cuida de um domínio)
 for bp in (usuarios_bp, clientes_bp, veiculos_bp, produtos_bp, estoque_bp,

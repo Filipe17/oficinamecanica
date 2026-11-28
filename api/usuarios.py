@@ -49,6 +49,78 @@ def perfil_permitido(*perfis):
 
 
 # -------------------------------------------------------------------------
+# Limite de tentativas de login (contra adivinhação de senha)
+# -------------------------------------------------------------------------
+# 5 erros para o mesmo usuário a partir do mesmo IP, ou 20 erros do mesmo IP,
+# dentro de 15 minutos, bloqueiam por 15 minutos. O usuário é contado junto
+# com o IP para que ninguém consiga trancar o admin de fora só errando a senha.
+# Vale para o login do sistema e o do Caixa.
+LIMITE_POR_USUARIO = 5
+LIMITE_POR_IP = 20
+JANELA_MINUTOS = 15
+BLOQUEIO_MINUTOS = 15
+
+
+def _ip_cliente():
+    """
+    IP real de quem acessa. Atrás do proxy do Railway ele vem no
+    X-Forwarded-For, e o proxy acrescenta o IP verdadeiro no FIM da lista —
+    o começo pode ter sido enviado pelo próprio atacante, então usamos o último.
+    """
+    xff = request.headers.get("X-Forwarded-For", "")
+    return (xff.split(",")[-1].strip() if xff else request.remote_addr) or "desconhecido"
+
+
+def _chaves_login(login):
+    ip = _ip_cliente()
+    return [f"u:{(login or '').strip().lower()}|{ip}", f"ip:{ip}"]
+
+
+def login_bloqueado(login):
+    """Minutos de bloqueio restantes (0 = pode tentar)."""
+    from datetime import datetime
+    agora = now()
+    restante = 0
+    for chave in _chaves_login(login):
+        r = query("SELECT bloqueado_ate FROM login_tentativas WHERE chave=?", (chave,), fetchone=True)
+        if r and r.get("bloqueado_ate") and r["bloqueado_ate"] > agora:
+            fim = datetime.strptime(r["bloqueado_ate"], "%Y-%m-%d %H:%M:%S")
+            restante = max(restante, int((fim - datetime.now()).total_seconds() // 60) + 1)
+    return restante
+
+
+def registrar_falha_login(login):
+    from datetime import datetime, timedelta
+    agora_dt = datetime.now()
+    agora = agora_dt.strftime("%Y-%m-%d %H:%M:%S")
+    janela = (agora_dt - timedelta(minutes=JANELA_MINUTOS)).strftime("%Y-%m-%d %H:%M:%S")
+    for chave, limite in zip(_chaves_login(login), (LIMITE_POR_USUARIO, LIMITE_POR_IP)):
+        r = query("SELECT id, falhas, primeira_falha FROM login_tentativas WHERE chave=?", (chave,), fetchone=True)
+        if not r:
+            query("INSERT INTO login_tentativas (chave, falhas, primeira_falha, bloqueado_ate) VALUES (?,?,?,?)",
+                  (chave, 1, agora, None), commit=True)
+            continue
+        # Fora da janela: recomeça a contagem
+        falhas = 1 if (r.get("primeira_falha") or "") < janela else int(r["falhas"] or 0) + 1
+        primeira = agora if falhas == 1 else r["primeira_falha"]
+        bloqueio = ((agora_dt + timedelta(minutes=BLOQUEIO_MINUTOS)).strftime("%Y-%m-%d %H:%M:%S")
+                    if falhas >= limite else None)
+        query("UPDATE login_tentativas SET falhas=?, primeira_falha=?, bloqueado_ate=? WHERE id=?",
+              (0 if bloqueio else falhas, primeira, bloqueio, r["id"]), commit=True)
+        if bloqueio:
+            registrar_log(None, "login_bloqueado", f"{chave} por {BLOQUEIO_MINUTOS} min")
+
+
+def registrar_sucesso_login(login):
+    """Login certo zera a contagem do usuário (a do IP continua valendo)."""
+    query("DELETE FROM login_tentativas WHERE chave=?", (_chaves_login(login)[0],), commit=True)
+
+
+def resposta_bloqueio(minutos):
+    return jsonify({"erro": f"Muitas tentativas de login. Tente de novo em {minutos} minuto(s)."}), 429
+
+
+# -------------------------------------------------------------------------
 # Regras de negócio
 # -------------------------------------------------------------------------
 def _autenticar(login, senha):
@@ -86,9 +158,14 @@ def login():
     dados = request.get_json(force=True)
     # O campo da tela ainda se chama "email", mas recebe o usuário ou o e-mail
     login_digitado = dados.get("usuario") or dados.get("email", "")
+    bloqueio = login_bloqueado(login_digitado)
+    if bloqueio:
+        return resposta_bloqueio(bloqueio)
     u = _autenticar(login_digitado, dados.get("senha", ""))
     if not u:
+        registrar_falha_login(login_digitado)
         return jsonify({"erro": "Usuário ou senha inválidos"}), 401
+    registrar_sucesso_login(login_digitado)
 
     # Grava a sessão
     session.permanent = bool(dados.get("lembrar"))

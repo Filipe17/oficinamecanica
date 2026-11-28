@@ -67,9 +67,15 @@ def _operador():
 @caixa_bp.route("/api/caixa/login", methods=["POST"])
 def caixa_login():
     d = request.get_json(force=True) or {}
+    from api.usuarios import login_bloqueado, registrar_falha_login, registrar_sucesso_login, resposta_bloqueio
+    bloqueio = login_bloqueado(d.get("email", ""))
+    if bloqueio:
+        return resposta_bloqueio(bloqueio)
     u = _autenticar(d.get("email", ""), d.get("senha", ""))
     if not u:
+        registrar_falha_login(d.get("email", ""))
         return jsonify({"erro": "Usuário ou senha inválidos"}), 401
+    registrar_sucesso_login(d.get("email", ""))
     if not _tem_acesso(u["perfil"]):
         return jsonify({"erro": "Este usuário não tem acesso ao caixa"}), 403
     token = _serializer().dumps({"uid": u["id"]})

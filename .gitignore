@@ -21,6 +21,7 @@ logs/*
 !logs/.gitkeep
 
 # Segredos e ambiente
+.secret_key
 .env
 .env.*
 !.env.example
