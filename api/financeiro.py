@@ -233,6 +233,14 @@ def baixar(fid):
 @login_obrigatorio
 @perfil_permitido("administrador", "gerente", "financeiro")
 def excluir(fid):
+    # Lançamento que movimentou o saldo a favor do cliente (pago com saldo ou
+    # pago a mais): apagar faria o cliente perder/ganhar dinheiro sem registro.
+    if query("SELECT id FROM clientes_conta WHERE financeiro_id=? LIMIT 1", (fid,), fetchone=True):
+        return jsonify({"erro": "Este lançamento movimentou o saldo a favor do cliente e não pode ser "
+                                "excluído. Se precisar, ajuste pela conta corrente do cliente."}), 400
+    # Transação do extrato conciliada com este lançamento volta a ficar pendente
+    query("UPDATE conciliacao_transacoes SET status='pendente', financeiro_id=NULL, conciliado_por=NULL, "
+          "conciliado_em=NULL WHERE financeiro_id=?", (fid,), commit=True)
     query("DELETE FROM financeiro WHERE id=?", (fid,), commit=True)
     registrar_log(session["user_id"], "excluir_lancamento", str(fid))
     return jsonify({"ok": True})

@@ -769,7 +769,17 @@ def converter_orcamento(oid):
 def excluir(oid):
     if not _dono_os(oid):
         return jsonify({"erro": "Esta OS pertence a outro mecânico"}), 403
-    query("DELETE FROM os_itens WHERE os_id=?", (oid,), commit=True)
+    # Registros de auditoria ligados à OS impedem a exclusão. Confere ANTES de
+    # apagar qualquer coisa, para não deixar a OS pela metade (ex.: sem itens).
+    if query("SELECT id FROM notas_fiscais WHERE os_id=? LIMIT 1", (oid,), fetchone=True):
+        return jsonify({"erro": "Esta OS tem nota fiscal emitida e não pode ser excluída"}), 400
+    if query("SELECT id FROM nps_pesquisas WHERE os_id=? LIMIT 1", (oid,), fetchone=True):
+        return jsonify({"erro": "Esta OS tem pesquisa de satisfação (NPS) e não pode ser excluída"}), 400
+    # Registros que dependem da OS (chave estrangeira) saem junto com ela
+    for tabela in ("os_itens", "os_checklist", "os_fotos", "garantias"):
+        query(f"DELETE FROM {tabela} WHERE os_id=?", (oid,), commit=True)
+    # Lembrete de revisão continua valendo para o veículo: só perde o vínculo
+    query("UPDATE lembretes_revisao SET os_id=NULL WHERE os_id=?", (oid,), commit=True)
     query("DELETE FROM ordens_servico WHERE id=?", (oid,), commit=True)
     registrar_log(session["user_id"], "excluir_os", str(oid))
     return jsonify({"ok": True})

@@ -222,15 +222,25 @@
     try {
       const r = await API.get(`/api/relatorios/comissoes?inicio=${inicio}&fim=${fim}`);
       const resumo = r.resumo || [], detalhe = r.detalhe || [], pendentes = r.pendentes || [];
+      const podeLiberar = ["administrador", "gerente"].includes(Layout.usuario?.perfil);
+      // Botões "Liberar" da tabela de pendentes (ligados depois de desenhar)
+      setTimeout(() => res.querySelectorAll("[data-liberar]").forEach((b) => b.onclick = async () => {
+        if (!confirm("Liberar agora as comissões desta OS, sem esperar o pagamento?")) return;
+        try { await API.post("/api/relatorios/comissoes/liberar", { origem_id: Number(b.dataset.liberar) });
+              toast("Comissão liberada"); carregarComissoes(); }
+        catch (e) { toast(e.message, "error"); }
+      }), 0);
       // Comissões aguardando o pagamento da OS (só existem no modo "no recebimento")
       const blocoPendentes = pendentes.length ? `
         <h4 style="margin-top:20px"><i class="fa-solid fa-hourglass-half" style="color:#f59e0b"></i>
           Aguardando pagamento da OS <small class="muted">(${fmt.moeda(r.total_pendente)})</small></h4>
         <div class="table-wrap"><table class="data">
-          <thead><tr><th>Profissional</th><th>OS</th><th>Itens</th><th>Comissão</th><th>Finalizada em</th></tr></thead>
+          <thead><tr><th>Profissional</th><th>OS</th><th>Itens</th><th>Comissão</th><th>Finalizada em</th><th></th></tr></thead>
           <tbody>${pendentes.map((p) => `<tr>
             <td>${p.profissional || "—"}</td><td>${p.os_numero || p.origem_id || "-"}</td>
-            <td>${p.qtd}</td><td>${fmt.moeda(p.total)}</td><td>${fmt.data(p.criado_em)}</td></tr>`).join("")}
+            <td>${p.qtd}</td><td>${fmt.moeda(p.total)}</td><td>${fmt.data(p.criado_em)}</td>
+            <td class="text-right">${podeLiberar ? `<button class="btn btn--sm btn--outline" data-liberar="${p.origem_id}"
+              title="Para OS que não terá pagamento registrado no sistema"><i class="fa-solid fa-unlock"></i> Liberar</button>` : ""}</td></tr>`).join("")}
           </tbody></table></div>` : "";
       const aviso = `<p class="muted" style="font-size:.78rem;margin:0 0 12px">
         <i class="fa-solid fa-circle-info"></i> ${r.no_recebimento

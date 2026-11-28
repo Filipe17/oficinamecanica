@@ -213,6 +213,26 @@ def relatorio_comissoes():
     })
 
 
+@relatorios_bp.route("/api/relatorios/comissoes/liberar", methods=["POST"])
+@login_obrigatorio
+def liberar_comissao_manual():
+    """
+    Libera na mão as comissões pendentes de uma OS (modo "no recebimento").
+    Necessário para OS que nunca terão pagamento registrado no sistema
+    (ex.: OS finalizada sem orçamento, recebida por fora).
+    """
+    from database.database import now, registrar_log
+    if session.get("perfil") not in ("administrador", "gerente"):
+        return jsonify({"erro": "Só administrador ou gerente pode liberar comissão"}), 403
+    oid = (request.get_json(force=True) or {}).get("origem_id")
+    r = query("UPDATE comissoes SET liberada_em=? WHERE origem='os' AND origem_id=? AND liberada_em IS NULL",
+              (now(), oid), commit=True)
+    if not r.get("rowcount"):
+        return jsonify({"erro": "Nenhuma comissão pendente para esta OS"}), 400
+    registrar_log(session["user_id"], "comissao_liberada_manual", f"os={oid} itens={r['rowcount']}")
+    return jsonify({"ok": True, "liberadas": r["rowcount"]})
+
+
 @relatorios_bp.route("/api/logs", methods=["GET"])
 @login_obrigatorio
 def logs():
