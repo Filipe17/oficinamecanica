@@ -22,33 +22,73 @@ def _um(sql, params=()):
     return list(r.values())[0] or 0
 
 
-def _meses(qtd):
-    """Lista dos últimos `qtd` meses no formato YYYY-MM, do mais antigo ao atual."""
+def _ler_data(texto, padrao):
+    """Converte 'YYYY-MM-DD' em date; usa o padrão se vier vazio ou inválido."""
+    try:
+        return date.fromisoformat(str(texto)[:10])
+    except (TypeError, ValueError):
+        return padrao
+
+
+def _periodo():
+    """
+    Período do filtro do Dashboard (?inicio=&fim=). Padrão: 1º de janeiro do
+    ano atual até hoje. Se vierem invertidas, as datas são trocadas.
+    """
     hoje = date.today()
-    a, m = hoje.year, hoje.month
-    saida = []
-    for _ in range(qtd):
-        saida.append(f"{a:04d}-{m:02d}")
-        m -= 1
-        if m == 0:
-            a, m = a - 1, 12
-    return saida[::-1]
+    ini = _ler_data(request.args.get("inicio"), date(hoje.year, 1, 1))
+    fim = _ler_data(request.args.get("fim"), hoje)
+    if ini > fim:
+        ini, fim = fim, ini
+    return ini, fim
 
 
-def _por_mes(sql, params=()):
-    """Executa um SELECT mes, total ... e devolve {mes: total}."""
-    return {r["mes"]: float(r["total"] or 0) for r in query(sql, params) if r.get("mes")}
+def _baldes(ini, fim):
+    """
+    Eixo dos gráficos de tempo: por dia quando o período tem até 62 dias,
+    senão por mês. Devolve (tamanho da chave em substr, lista de chaves).
+    """
+    if (fim - ini).days <= 62:
+        dias = [(ini + timedelta(days=i)).isoformat() for i in range((fim - ini).days + 1)]
+        return 10, dias
+    chaves, a, m = [], ini.year, ini.month
+    while (a, m) <= (fim.year, fim.month):
+        chaves.append(f"{a:04d}-{m:02d}")
+        m += 1
+        if m == 13:
+            a, m = a + 1, 1
+    return 7, chaves
+
+
+def _serie(sql, params=()):
+    """Executa um SELECT chave, total ... e devolve {chave: total}."""
+    return {r["chave"]: float(r["total"] or 0) for r in query(sql, params) if r.get("chave")}
+
+
+def _receita_despesa(ini, fim):
+    """Receita (financeiro recebido + PDV) e despesa paga entre ini e fim."""
+    i, f = ini.isoformat(), fim.isoformat()
+    rec = _um("SELECT COALESCE(SUM(valor_pago),0) FROM financeiro WHERE tipo='receber' "
+              "AND status IN ('pago','parcial') AND substr(pago_em,1,10) BETWEEN ? AND ?", (i, f))
+    pdv = _um("SELECT COALESCE(SUM(total),0) FROM vendas "
+              "WHERE substr(criado_em,1,10) BETWEEN ? AND ?", (i, f))
+    desp = _um("SELECT COALESCE(SUM(valor_pago),0) FROM financeiro WHERE tipo='pagar' "
+               "AND status IN ('pago','parcial') AND substr(pago_em,1,10) BETWEEN ? AND ?", (i, f))
+    return round(float(rec) + float(pdv), 2), round(float(desp), 2)
 
 
 @relatorios_bp.route("/api/dashboard", methods=["GET"])
 @login_obrigatorio
 def dashboard():
     """
-    Tudo o que o Dashboard mostra, numa única resposta:
-      - agendamentos do mês e clientes por sexo;
-      - indicadores financeiros e da oficina;
-      - listas de atenção (cobranças em atraso, estoque crítico);
-      - séries dos gráficos (6 meses) e próximos agendamentos.
+    Tudo o que o Dashboard mostra, numa única resposta.
+
+    Filtro de período (?inicio=YYYY-MM-DD&fim=YYYY-MM-DD; padrão: início do
+    ano até hoje) vale para: agendamentos e comparecimento, receita e lucro
+    (comparados com o período anterior de mesmo tamanho), gráficos de fluxo e
+    faturamento, OS por status e serviços mais vendidos.
+    Mostram a situação de agora, sem filtro: a receber, em atraso, OS em
+    aberto, listas de atenção, clientes por sexo e próximos agendamentos.
     Receita = contas a receber pagas no financeiro (inclui OS e orçamentos)
     + vendas do PDV, que não passam pelo financeiro.
     """
@@ -58,36 +98,43 @@ def dashboard():
     hoje = date.today()
     hoje_iso = hoje.isoformat()
     semana_fim = (hoje + timedelta(days=6)).isoformat()
-    meses = _meses(6)
-    mes = meses[-1]
-    ini_6m = meses[0]
+    ini, fim = _periodo()
+    i_iso, f_iso = ini.isoformat(), fim.isoformat()
 
-    # ---- Séries mensais (6 meses) ----
-    recebido = _por_mes(
-        "SELECT substr(pago_em,1,7) AS mes, SUM(valor_pago) AS total FROM financeiro "
-        "WHERE tipo='receber' AND status IN ('pago','parcial') AND substr(pago_em,1,7)>=? "
-        "GROUP BY substr(pago_em,1,7)", (ini_6m,))
-    pago = _por_mes(
-        "SELECT substr(pago_em,1,7) AS mes, SUM(valor_pago) AS total FROM financeiro "
-        "WHERE tipo='pagar' AND status IN ('pago','parcial') AND substr(pago_em,1,7)>=? "
-        "GROUP BY substr(pago_em,1,7)", (ini_6m,))
-    pdv = _por_mes(
-        "SELECT substr(criado_em,1,7) AS mes, SUM(total) AS total FROM vendas "
-        "WHERE substr(criado_em,1,7)>=? GROUP BY substr(criado_em,1,7)", (ini_6m,))
-    os_fat = _por_mes(
-        "SELECT substr(COALESCE(pago_em, data, criado_em),1,7) AS mes, SUM(total) AS total "
-        "FROM ordens_servico WHERE status='finalizada' "
-        "AND substr(COALESCE(pago_em, data, criado_em),1,7)>=? "
-        "GROUP BY substr(COALESCE(pago_em, data, criado_em),1,7)", (ini_6m,))
+    # ---- Séries dos gráficos de tempo ----
+    tam, chaves = _baldes(ini, fim)
+    k_pago = f"substr(pago_em,1,{tam})"
+    k_venda = f"substr(criado_em,1,{tam})"
+    k_os = f"substr(COALESCE(pago_em, data, criado_em),1,{tam})"
+    recebido = _serie(
+        f"SELECT {k_pago} AS chave, SUM(valor_pago) AS total FROM financeiro "
+        "WHERE tipo='receber' AND status IN ('pago','parcial') "
+        f"AND substr(pago_em,1,10) BETWEEN ? AND ? GROUP BY {k_pago}", (i_iso, f_iso))
+    pago = _serie(
+        f"SELECT {k_pago} AS chave, SUM(valor_pago) AS total FROM financeiro "
+        "WHERE tipo='pagar' AND status IN ('pago','parcial') "
+        f"AND substr(pago_em,1,10) BETWEEN ? AND ? GROUP BY {k_pago}", (i_iso, f_iso))
+    pdv = _serie(
+        f"SELECT {k_venda} AS chave, SUM(total) AS total FROM vendas "
+        f"WHERE substr(criado_em,1,10) BETWEEN ? AND ? GROUP BY {k_venda}", (i_iso, f_iso))
+    os_fat = _serie(
+        f"SELECT {k_os} AS chave, SUM(total) AS total FROM ordens_servico "
+        "WHERE status='finalizada' "
+        f"AND substr(COALESCE(pago_em, data, criado_em),1,10) BETWEEN ? AND ? GROUP BY {k_os}",
+        (i_iso, f_iso))
 
-    entradas = [round(recebido.get(m, 0) + pdv.get(m, 0), 2) for m in meses]
-    saidas = [round(pago.get(m, 0), 2) for m in meses]
-    faturamento = [round(os_fat.get(m, 0) + pdv.get(m, 0), 2) for m in meses]
+    entradas = [round(recebido.get(k, 0) + pdv.get(k, 0), 2) for k in chaves]
+    saidas = [round(pago.get(k, 0), 2) for k in chaves]
+    faturamento = [round(os_fat.get(k, 0) + pdv.get(k, 0), 2) for k in chaves]
 
-    receita, receita_ant = entradas[-1], entradas[-2]
-    despesa = saidas[-1]
+    # ---- Receita e lucro do período, contra o período anterior ----
+    receita, despesa = _receita_despesa(ini, fim)
+    dur = (fim - ini).days + 1
+    ant_fim = ini - timedelta(days=1)
+    ant_ini = ant_fim - timedelta(days=dur - 1)
+    receita_ant, _ = _receita_despesa(ant_ini, ant_fim)
 
-    # ---- Financeiro e oficina ----
+    # ---- Situação atual (sem filtro) ----
     receber = query(
         "SELECT COUNT(*) AS qtd, COALESCE(SUM(valor - COALESCE(valor_pago,0)),0) AS total "
         "FROM financeiro WHERE tipo='receber' AND status IN ('aberto','parcial','atrasado')",
@@ -97,9 +144,9 @@ def dashboard():
         "FROM financeiro WHERE tipo='receber' AND status='atrasado'", fetchone=True) or {}
 
     financeiro = {
-        "receita_mes": receita,
-        "receita_mes_anterior": receita_ant,
-        "lucro_mes": round(receita - despesa, 2),
+        "receita": receita,
+        "receita_anterior": receita_ant,
+        "lucro": round(receita - despesa, 2),
         "a_receber": round(float(receber.get("total") or 0), 2),
         "a_receber_qtd": int(receber.get("qtd") or 0),
         "atraso_total": round(float(atraso.get("total") or 0), 2),
@@ -110,15 +157,15 @@ def dashboard():
                                    "WHERE eh_orcamento=0 AND status='aguardando_pecas'"),
     }
 
-    # ---- Agendamentos do mês ----
+    # ---- Agendamentos do período ----
     ag = query(
         "SELECT COUNT(*) AS total, COUNT(DISTINCT cliente_id) AS clientes, "
         "SUM(CASE WHEN status='compareceu' THEN 1 ELSE 0 END) AS vieram, "
         "SUM(CASE WHEN status='faltou' THEN 1 ELSE 0 END) AS faltaram "
-        "FROM agendamentos WHERE substr(data,1,7)=? AND status<>'cancelado'",
-        (mes,), fetchone=True) or {}
+        "FROM agendamentos WHERE substr(data,1,10) BETWEEN ? AND ? AND status<>'cancelado'",
+        (i_iso, f_iso), fetchone=True) or {}
     agendamentos = {
-        "mes": int(ag.get("total") or 0),
+        "total": int(ag.get("total") or 0),
         "clientes": int(ag.get("clientes") or 0),
         "vieram": int(ag.get("vieram") or 0),
         "faltaram": int(ag.get("faltaram") or 0),
@@ -126,7 +173,7 @@ def dashboard():
                       "AND status IN ('agendado','confirmado')", (hoje_iso, semana_fim)),
     }
 
-    # ---- Clientes por sexo ----
+    # ---- Clientes por sexo (todos os cadastrados) ----
     sx = query(
         "SELECT SUM(CASE WHEN sexo='F' THEN 1 ELSE 0 END) AS f, "
         "SUM(CASE WHEN sexo='M' THEN 1 ELSE 0 END) AS m, COUNT(*) AS total FROM clientes",
@@ -145,15 +192,18 @@ def dashboard():
         "WHERE estoque_minimo>0 AND estoque_atual<=estoque_minimo "
         "ORDER BY estoque_atual, nome LIMIT 5")
 
-    # ---- Gráficos de barras ----
+    # ---- Gráficos de barras (OS abertas no período) ----
     os_status = query(
         "SELECT status, COUNT(*) AS total FROM ordens_servico "
-        "WHERE eh_orcamento=0 AND status<>'cancelada' GROUP BY status ORDER BY COUNT(*) DESC")
+        "WHERE eh_orcamento=0 AND status<>'cancelada' "
+        "AND substr(COALESCE(data, criado_em),1,10) BETWEEN ? AND ? "
+        "GROUP BY status ORDER BY COUNT(*) DESC", (i_iso, f_iso))
     servicos_top = query(
         "SELECT i.descricao, COUNT(*) AS qtd FROM os_itens i "
         "JOIN ordens_servico o ON o.id=i.os_id "
         "WHERE i.tipo='servico' AND o.status<>'cancelada' "
-        "GROUP BY i.descricao ORDER BY COUNT(*) DESC LIMIT 6")
+        "AND substr(COALESCE(o.data, o.criado_em),1,10) BETWEEN ? AND ? "
+        "GROUP BY i.descricao ORDER BY COUNT(*) DESC LIMIT 6", (i_iso, f_iso))
 
     # ---- Próximos agendamentos ----
     proximos = query(
@@ -167,12 +217,14 @@ def dashboard():
         "ORDER BY a.data, a.hora LIMIT 10", (hoje_iso,))
 
     return jsonify({
+        "periodo": {"inicio": i_iso, "fim": f_iso, "dias": dur,
+                    "anterior_inicio": ant_ini.isoformat(), "anterior_fim": ant_fim.isoformat()},
         "agendamentos": agendamentos,
         "sexo": sexo,
         "financeiro": financeiro,
         "atrasados": atrasados,
         "criticos": criticos,
-        "meses": meses,
+        "eixo": {"tipo": "dia" if tam == 10 else "mes", "chaves": chaves},
         "fluxo": {"entradas": entradas, "saidas": saidas},
         "faturamento": faturamento,
         "os_status": os_status,

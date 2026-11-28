@@ -36,6 +36,10 @@
   Layout.set(`
     <div class="page-head">
       <div><h1>Visão geral</h1><p>Agendamentos, clientes, financeiro e oficina</p></div>
+      <form class="dash-filtro" id="dash-filtro" autocomplete="off">
+        <label>Data início<input type="date" id="dash-ini" required></label>
+        <label>Data fim<input type="date" id="dash-fim" required></label>
+      </form>
     </div>
 
     <h2 class="dash-titulo">Agendamentos e clientes</h2>
@@ -49,13 +53,13 @@
 
     <section class="dash-graficos">
       <div class="dash-card">
-        <div class="dash-card__head">Fluxo de caixa — 6 meses
+        <div class="dash-card__head">Fluxo de caixa
           <span class="dash-legenda"><i class="dash-sq dash-sq--p"></i>Entradas <i class="dash-sq dash-sq--a"></i>Saídas (tracejado)</span>
         </div>
         <div class="dash-canvas"><canvas id="g-fluxo" role="img" aria-label="Entradas e saídas por mês nos últimos 6 meses"></canvas></div>
       </div>
       <div class="dash-card">
-        <div class="dash-card__head">Faturamento por mês (OS + PDV)</div>
+        <div class="dash-card__head"><span id="dash-fat-tit">Faturamento por mês</span> (OS + PDV)</div>
         <div class="dash-canvas"><canvas id="g-fat" role="img" aria-label="Faturamento por mês nos últimos 6 meses"></canvas></div>
       </div>
       <div class="dash-card">
@@ -78,7 +82,7 @@
 
   // ---- 1. Agendamentos e clientes ----
   function renderAgendamentos(ag, sx) {
-    const media = ag.clientes ? (ag.mes / ag.clientes).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) : "0";
+    const media = ag.clientes ? (ag.total / ag.clientes).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) : "0";
     const decididos = ag.vieram + ag.faltaram;
     const comp = decididos ? Math.round((ag.vieram / decididos) * 100) : null;
     const total = sx.total || 0;
@@ -90,8 +94,8 @@
     document.getElementById("dash-ag").innerHTML = `
       <div class="dash-ag__col">
         <a class="dash-kpi" href="/agendamentos">
-          <span class="dash-kpi__rot"><i class="fa-regular fa-calendar"></i> Agendamentos no mês</span>
-          <span class="dash-kpi__val">${num(ag.mes)}</span>
+          <span class="dash-kpi__rot"><i class="fa-regular fa-calendar"></i> Agendamentos no período</span>
+          <span class="dash-kpi__val">${num(ag.total)}</span>
           <span class="dash-kpi__sub">${num(ag.semana)} para os próximos 7 dias</span>
         </a>
         <a class="dash-kpi" href="/agendamentos">
@@ -125,28 +129,29 @@
   }
 
   // ---- 2. Financeiro e oficina ----
-  function renderKpis(f) {
-    const ant = f.receita_mes_anterior || 0;
-    let delta = `<span class="dash-kpi__sub">Sem receita no mês passado</span>`;
+  function renderKpis(f, per) {
+    const ant = f.receita_anterior || 0;
+    const titAnt = `Período anterior: ${fmt.data(per.anterior_inicio)} a ${fmt.data(per.anterior_fim)}`;
+    let delta = `<span class="dash-kpi__sub" title="${titAnt}">Sem receita no período anterior</span>`;
     if (ant > 0) {
-      const d = Math.round(((f.receita_mes - ant) / ant) * 100);
+      const d = Math.round(((f.receita - ant) / ant) * 100);
       const sobe = d >= 0;
-      delta = `<span class="dash-kpi__sub ${sobe ? "dash-up" : "dash-down"}">
+      delta = `<span class="dash-kpi__sub ${sobe ? "dash-up" : "dash-down"}" title="${titAnt}">
         <i class="fa-solid ${sobe ? "fa-arrow-trend-up" : "fa-arrow-trend-down"}"></i>
-        ${sobe ? "+" : ""}${d}% vs. mês passado</span>`;
+        ${sobe ? "+" : ""}${d}% vs. período anterior</span>`;
     }
-    const margem = f.receita_mes > 0 ? Math.round((f.lucro_mes / f.receita_mes) * 100) : null;
+    const margem = f.receita > 0 ? Math.round((f.lucro / f.receita) * 100) : null;
     const temAtraso = f.atraso_qtd > 0;
 
     document.getElementById("dash-kpis").innerHTML = `
       <a class="dash-kpi dash-kpi--hero" href="/financeiro">
-        <span class="dash-kpi__rot">Receita do mês</span>
-        <span class="dash-kpi__val">${fmt.moeda(f.receita_mes)}</span>
+        <span class="dash-kpi__rot">Receita no período</span>
+        <span class="dash-kpi__val">${fmt.moeda(f.receita)}</span>
         ${delta}
       </a>
       <a class="dash-kpi" href="/financeiro">
-        <span class="dash-kpi__rot">Lucro do mês</span>
-        <span class="dash-kpi__val">${fmt.moeda(f.lucro_mes)}</span>
+        <span class="dash-kpi__rot">Lucro no período</span>
+        <span class="dash-kpi__val">${fmt.moeda(f.lucro)}</span>
         <span class="dash-kpi__sub">${margem === null ? "Receita menos despesas pagas" : margem + "% da receita"}</span>
       </a>
       <a class="dash-kpi" href="/financeiro">
@@ -228,7 +233,7 @@
   function opcoes(c, { horizontal = false, moeda = false } = {}) {
     const eixoValor = { grid: { color: c.grid }, border: { display: false },
       ticks: { color: c.tick, callback: moeda ? moedaCurta : undefined, precision: 0 }, beginAtZero: true };
-    const eixoCat = { grid: { display: false }, border: { color: c.grid }, ticks: { color: c.tick, autoSkip: false } };
+    const eixoCat = { grid: { display: false }, border: { color: c.grid }, ticks: { color: c.tick, autoSkip: true, maxRotation: 0 } };
     return {
       responsive: true, maintainAspectRatio: false, animation: false,
       indexAxis: horizontal ? "y" : "x",
@@ -268,7 +273,14 @@
     const c = cores();
     Chart.defaults.font.family = "Inter, system-ui, sans-serif";
     Chart.defaults.font.size = 11;
-    const meses = (d.meses || []).map(nomeMes);
+    const eixo = d.eixo || { tipo: "mes", chaves: [] };
+    const porDia = eixo.tipo === "dia";
+    const anos = new Set(eixo.chaves.map((k) => k.slice(0, 4)));
+    const meses = eixo.chaves.map((k) => porDia
+      ? `${k.slice(8, 10)}/${k.slice(5, 7)}`
+      : nomeMes(k) + (anos.size > 1 ? "/" + k.slice(2, 4) : ""));
+    document.getElementById("dash-fat-tit").textContent = porDia ? "Faturamento por dia" : "Faturamento por mês";
+    const ponto = eixo.chaves.length <= 1 ? 4 : 0;
     const ent = d.fluxo?.entradas || [], sai = d.fluxo?.saidas || [];
     const barra = { backgroundColor: c.p, borderRadius: 4, borderSkipped: "start", maxBarThickness: 24 };
 
@@ -276,9 +288,9 @@
       type: "line",
       data: { labels: meses, datasets: [
         { label: "Entradas", data: ent, borderColor: c.p, backgroundColor: c.p, borderWidth: 2, tension: .3,
-          pointRadius: 0, pointHoverRadius: 5, borderCapStyle: "round", borderJoinStyle: "round" },
+          pointRadius: ponto, pointHoverRadius: 5, borderCapStyle: "round", borderJoinStyle: "round" },
         { label: "Saídas", data: sai, borderColor: c.a, backgroundColor: c.a, borderWidth: 2, tension: .3,
-          borderDash: [6, 4], pointRadius: 0, pointHoverRadius: 5, borderCapStyle: "round" },
+          borderDash: [6, 4], pointRadius: ponto, pointHoverRadius: 5, borderCapStyle: "round" },
       ] },
       options: opcoes(c, { moeda: true }),
     }, ent.some((v) => v) || sai.some((v) => v));
@@ -337,25 +349,43 @@
   }
 
   // ---- Carregamento (também usado pela atualização automática) ----
+  // Filtro de período: padrão do 1º de janeiro do ano atual até hoje.
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const campoIni = document.getElementById("dash-ini");
+  const campoFim = document.getElementById("dash-fim");
+  const hoje = new Date();
+  campoIni.value = `${hoje.getFullYear()}-01-01`;
+  campoFim.value = iso(hoje);
+
   async function carregar() {
+    const qs = new URLSearchParams({ inicio: campoIni.value, fim: campoFim.value });
     const [d, gar, aniv] = await Promise.all([
-      API.get("/api/dashboard"),
+      API.get("/api/dashboard?" + qs),
       API.get("/api/garantias/vencendo").then((r) => r.dados || []).catch(() => []),
       API.get("/api/clientes/aniversariantes?dias=7").then((r) => r.dados || []).catch(() => []),
     ]);
     ultimo = d;
     renderAgendamentos(d.agendamentos, d.sexo);
-    renderKpis(d.financeiro);
+    renderKpis(d.financeiro, d.periodo);
     renderAtencao(d, gar, aniv);
     renderGraficos(d);
     renderProximos(d.proximos || []);
   }
 
-  try {
-    await carregar();
-  } catch (e) {
-    toast("Falha ao carregar o dashboard: " + e.message, "error");
+  async function aplicarFiltro() {
+    if (!campoIni.value || !campoFim.value) return;           // data incompleta: espera terminar
+    if (campoIni.value > campoFim.value) {
+      toast("A data início não pode ser depois da data fim.", "error");
+      return;
+    }
+    try { await carregar(); }
+    catch (e) { toast("Falha ao carregar o dashboard: " + e.message, "error"); }
   }
+  campoIni.addEventListener("change", aplicarFiltro);
+  campoFim.addEventListener("change", aplicarFiltro);
+  document.getElementById("dash-filtro").addEventListener("submit", (e) => { e.preventDefault(); aplicarFiltro(); });
+
+  await aplicarFiltro();
   window.__recarregarIntervalo = 30000;
   window.__recarregar = carregar;
 })();
