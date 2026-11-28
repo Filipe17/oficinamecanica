@@ -566,6 +566,18 @@ def init_db():
             usuario_id INTEGER,
             criado_em TEXT
         )""",
+        # ---------------- Programa de fidelidade (pontos) ----------------
+        f"""CREATE TABLE IF NOT EXISTS fidelidade_mov (
+            id {pk},
+            cliente_id INTEGER NOT NULL REFERENCES clientes(id),
+            tipo TEXT NOT NULL,               -- ganho, estorno, resgate, ajuste
+            pontos INTEGER NOT NULL,          -- positivo soma, negativo retira
+            descricao TEXT,
+            os_id INTEGER,                    -- OS/orçamento que gerou o ganho/estorno
+            valor_base REAL,                  -- valor pago que gerou os pontos
+            usuario_id INTEGER,
+            criado_em TEXT
+        )""",
         # ---------------- Conciliação bancária (extratos OFX) ----------------
         f"""CREATE TABLE IF NOT EXISTS conciliacao_extratos (
             id {pk},

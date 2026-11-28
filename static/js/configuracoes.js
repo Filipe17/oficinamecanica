@@ -320,6 +320,18 @@
           </select>
           <small class="text-muted">No modo <strong>Sem caixa</strong> o sistema não registra pagamentos, então a comissão é sempre liberada na finalização.</small>
         </div>
+        <div class="field col-2"><label>Programa de fidelidade</label>
+          <select name="fidelidade_ativo">
+            <option value="0" ${(c.fidelidade_ativo || "0") !== "1" ? "selected" : ""}>Desativado</option>
+            <option value="1" ${c.fidelidade_ativo === "1" ? "selected" : ""}>Ativado — cliente ganha pontos quando a OS é paga</option>
+          </select></div>
+        <div class="field"><label>Ganha 1 ponto a cada (R$)</label>
+          <input name="fidelidade_reais_por_ponto" type="number" min="0.01" step="0.01" value="${c.fidelidade_reais_por_ponto || "10"}"></div>
+        <div class="field"><label>Cada ponto vale no resgate (R$)</label>
+          <input name="fidelidade_valor_ponto" type="number" min="0.01" step="0.01" value="${c.fidelidade_valor_ponto || "0.10"}"></div>
+        <div class="field"><label>Resgate mínimo (pontos)</label>
+          <input name="fidelidade_minimo_resgate" type="number" min="1" step="1" value="${c.fidelidade_minimo_resgate || "100"}"></div>
+        <div class="field"><small class="text-muted" id="cfg-fid-exemplo"></small></div>
         <div class="field col-2">
           <p style="font-size:.82rem;color:var(--text-muted);margin:0">
             <i class="fa-solid fa-circle-info"></i>
@@ -443,6 +455,19 @@
   if (metodoSel) { metodoSel.addEventListener("change", alternarBoleto); alternarBoleto(); }
 
   /* ---------------- salvar ---------------- */
+  // Exemplo ao vivo das regras de fidelidade (ex.: R$ 100 pagos = 10 pontos = R$ 1,00)
+  const fidCampo = (n) => document.querySelector(`#cfg-form-modo [name="${n}"]`);
+  const fidExemplo = () => {
+    const alvo = document.getElementById("cfg-fid-exemplo");
+    if (!alvo || !fidCampo("fidelidade_reais_por_ponto")) return;
+    const rpp = parseFloat(fidCampo("fidelidade_reais_por_ponto").value) || 10;
+    const vp = parseFloat(fidCampo("fidelidade_valor_ponto").value) || 0.1;
+    const pts = Math.floor(1000 / rpp);
+    alvo.textContent = `Exemplo: OS de R$ 1.000,00 paga = ${pts} pontos = ${fmt.moeda(pts * vp)} de saldo (${((pts * vp) / 10).toFixed(1).replace(".", ",")}% de volta).`;
+  };
+  ["fidelidade_reais_por_ponto", "fidelidade_valor_ponto"].forEach((n) => fidCampo(n)?.addEventListener("input", fidExemplo));
+  fidExemplo();
+
   document.getElementById("cfg-salvar").onclick = async () => {
     const val = (n) => (document.querySelector(`#cfg-form [name="${n}"], #cfg-form-modo [name="${n}"], #cfg-form-fiscal [name="${n}"], #cfg-form-nfce [name="${n}"], #cfg-form-boleto [name="${n}"], #cfg-form-smtp [name="${n}"], #cfg-form-etiqueta [name="${n}"], #cfg-form-nfse [name="${n}"]`)?.value || "").trim();
     const dados = {
@@ -460,6 +485,10 @@
       empresa_inscricao_municipal: val("empresa_inscricao_municipal"),
       modo_financeiro: val("modo_financeiro"),
       comissao_momento: val("comissao_momento"),
+      fidelidade_ativo: val("fidelidade_ativo"),
+      fidelidade_reais_por_ponto: val("fidelidade_reais_por_ponto"),
+      fidelidade_valor_ponto: val("fidelidade_valor_ponto"),
+      fidelidade_minimo_resgate: val("fidelidade_minimo_resgate"),
       modulo_nfe: val("modulo_nfe"),
       nfce_ativo: val("nfce_ativo"),
       nfce_serie: val("nfce_serie"),

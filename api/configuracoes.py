@@ -36,6 +36,9 @@ CHAVES = ["empresa_nome", "empresa_cnpj", "empresa_telefone", "empresa_cep",
           "parabens_auto",
           # Quando liberar a comissão do mecânico: "finalizacao" (padrão) ou "recebimento"
           "comissao_momento",
+          # Programa de fidelidade (pontos -> saldo a favor do cliente)
+          "fidelidade_ativo", "fidelidade_reais_por_ponto", "fidelidade_valor_ponto",
+          "fidelidade_minimo_resgate",
           # Impressora de etiquetas
           "etiqueta_tipo", "etiqueta_mostrar_preco", "etiqueta_mostrar_barras",
           "etiqueta_mostrar_local", "etiqueta_mostrar_empresa"]

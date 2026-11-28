@@ -17,7 +17,8 @@ conta_cliente_bp = Blueprint("conta_cliente", __name__)
 
 ROTULO_ORIGEM = {"manual": "Lançamento manual", "baixa": "Pagamento a mais (Financeiro)",
                  "uso_financeiro": "Usado em baixa no Financeiro", "uso_caixa": "Usado no Caixa",
-                 "estorno_caixa": "Estorno de pagamento no Caixa"}
+                 "estorno_caixa": "Estorno de pagamento no Caixa",
+                 "fidelidade": "Resgate de pontos de fidelidade"}
 
 
 def saldo(cliente_id):

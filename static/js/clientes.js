@@ -32,6 +32,11 @@
             onclick="event.stopPropagation();window.__conta.abrir(${row.id},'${(row.nome||'').replace(/'/g,"\\'")}')">
             <i class="fa-solid fa-wallet"></i> ${Number(v) > 0 ? `<b style="color:var(--success,#16a34a)">${fmt.moeda(v)}</b>` : "—"}
           </button>` },
+      ...(Layout.config?.fidelidade_ativo === "1" ? [{ chave: "pontos_fidelidade", titulo: "Pontos", render: (v, row) =>
+          `<button class="btn btn--sm ${Number(v) > 0 ? "btn--outline" : "btn--ghost"}" title="Programa de fidelidade"
+            onclick="event.stopPropagation();window.__fid.abrir(${row.id},'${(row.nome||'').replace(/'/g,"\\'")}')">
+            <i class="fa-solid fa-star" style="color:#f59e0b"></i> ${Number(v) ? Number(v).toLocaleString("pt-BR") : "—"}
+          </button>` }] : []),
       { chave: "limite_credito", titulo: "Limite / Saldo", render: (v, row) => {
           const limite = Number(v || 0);
           if (!limite) return `<span style="color:var(--text-muted);font-size:.8rem">—</span>`;
@@ -258,6 +263,84 @@
             toast("Lançamento registrado");
             this._carregar(cid);
           } catch (e) { toast(e.message, "error"); }
+        };
+      } catch (e) {
+        body.innerHTML = `<div class="empty"><i class="fa-solid fa-triangle-exclamation"></i>${escC(e.message)}</div>`;
+      }
+    },
+  };
+
+  // -----------------------------------------------------------------------
+  // Programa de fidelidade (pontos -> saldo a favor)
+  // -----------------------------------------------------------------------
+  const podeResgatar = ["administrador", "gerente", "financeiro", "atendente", "caixa"].includes(Layout.usuario?.perfil);
+  const podeAjustarPontos = ["administrador", "gerente"].includes(Layout.usuario?.perfil);
+
+  window.__fid = {
+    async abrir(cid, nome) {
+      Modal.abrir(`<i class="fa-solid fa-star" style="color:#f59e0b"></i> Fidelidade — ${escC(nome)}`,
+        `<div id="fid-body"><div class="loading"><i class="fa-solid fa-spinner spin"></i></div></div>`,
+        `<button class="btn btn--ghost" onclick="Modal.fechar();window.__recarregar()">Fechar</button>`, true);
+      this._carregar(cid);
+    },
+
+    async _carregar(cid) {
+      const body = document.getElementById("fid-body");
+      try {
+        const r = await API.get(`/api/clientes/${cid}/fidelidade`);
+        const g = r.regras, movs = r.movimentos || [];
+        const podeAgora = g.ativo && r.pontos >= g.minimo_resgate;
+        body.innerHTML = `
+          <div class="stat-grid" style="margin-bottom:1rem">
+            <div class="stat stat--warning"><div class="stat__icon"><i class="fa-solid fa-star"></i></div>
+              <div class="stat__body"><div class="stat__value">${r.pontos.toLocaleString("pt-BR")}</div><div class="stat__label">Pontos</div></div></div>
+            <div class="stat stat--success"><div class="stat__icon"><i class="fa-solid fa-wallet"></i></div>
+              <div class="stat__body"><div class="stat__value">${fmt.moeda(r.valor_equivalente)}</div><div class="stat__label">Valem em saldo</div></div></div>
+          </div>
+          <p class="muted" style="font-size:.8rem;margin:0 0 1rem">
+            ${g.ativo ? `Ganha 1 ponto a cada ${fmt.moeda(g.reais_por_ponto)} pagos. Cada ponto vale ${fmt.moeda(g.valor_ponto)}; resgate a partir de ${g.minimo_resgate} pontos, que viram saldo a favor para usar no Caixa ou no Financeiro.`
+              : "O programa de fidelidade está desativado em Configurações."}</p>
+          ${podeResgatar && g.ativo ? `<div class="form-grid" id="fid-resgate" style="margin-bottom:.75rem;align-items:end">
+            <div class="field"><label>Pontos para resgatar</label>
+              <input type="number" name="pontos" min="${g.minimo_resgate}" max="${Math.max(r.pontos, 0)}" step="1" value="${Math.max(r.pontos, 0)}" ${podeAgora ? "" : "disabled"}></div>
+            <div class="field"><small class="muted" id="fid-equiv"></small></div>
+            <div class="field"><button class="btn btn--success" id="fid-resgatar" ${podeAgora ? "" : "disabled"}
+              title="${podeAgora ? "" : `Mínimo de ${g.minimo_resgate} pontos`}"><i class="fa-solid fa-gift"></i> Resgatar em saldo</button></div>
+          </div>` : ""}
+          ${podeAjustarPontos ? `<details style="margin-bottom:1rem"><summary class="muted" style="cursor:pointer;font-size:.85rem">Ajuste manual de pontos</summary>
+            <div class="form-grid" id="fid-ajuste" style="margin-top:.5rem;align-items:end">
+              <div class="field"><label>Pontos (use negativo para retirar)</label><input type="number" step="1" name="pontos"></div>
+              <div class="field col-2"><label>Motivo</label><input name="descricao" placeholder="Ex.: bônus de indicação"></div>
+              <div class="field"><button class="btn btn--outline" id="fid-ajustar">Lançar ajuste</button></div>
+            </div></details>` : ""}
+          ${movs.length ? `<div class="table-wrap"><table class="data">
+            <thead><tr><th>Data</th><th>Movimento</th><th>Descrição</th><th>Usuário</th><th class="text-right">Pontos</th></tr></thead>
+            <tbody>${movs.map((m) => `<tr>
+              <td>${fmt.dataHora(m.criado_em)}</td><td><small>${escC(m.tipo_rotulo)}</small></td>
+              <td>${escC(m.descricao || "-")}</td><td><small>${escC(m.usuario_nome || "sistema")}</small></td>
+              <td class="text-right" style="color:${m.pontos > 0 ? "var(--success,#16a34a)" : "var(--danger,#ef4444)"}">
+                ${m.pontos > 0 ? "+" : ""}${Number(m.pontos).toLocaleString("pt-BR")}</td></tr>`).join("")}
+            </tbody></table></div>`
+          : `<div class="empty"><i class="fa-solid fa-star"></i>Nenhum ponto ainda</div>`}`;
+
+        const inp = document.querySelector("#fid-resgate [name=pontos]");
+        const equiv = document.getElementById("fid-equiv");
+        const atualizar = () => { if (inp && equiv) equiv.textContent = `= ${fmt.moeda((parseInt(inp.value, 10) || 0) * g.valor_ponto)} de saldo`; };
+        if (inp) { inp.addEventListener("input", atualizar); atualizar(); }
+        const btnR = document.getElementById("fid-resgatar");
+        if (btnR) btnR.onclick = async () => {
+          const qtd = parseInt(inp.value, 10) || 0;
+          if (!confirm(`Resgatar ${qtd} pontos em ${fmt.moeda(qtd * g.valor_ponto)} de saldo a favor?`)) return;
+          try { const x = await API.post(`/api/clientes/${cid}/fidelidade/resgatar`, { pontos: qtd });
+                toast(`${fmt.moeda(x.valor)} creditados no saldo do cliente`); this._carregar(cid); }
+          catch (e) { toast(e.message, "error"); }
+        };
+        const btnA = document.getElementById("fid-ajustar");
+        if (btnA) btnA.onclick = async () => {
+          const campo = (n) => document.querySelector(`#fid-ajuste [name="${n}"]`);
+          try { await API.post(`/api/clientes/${cid}/fidelidade`, { pontos: parseInt(campo("pontos").value, 10) || 0, descricao: campo("descricao").value.trim() });
+                toast("Ajuste registrado"); this._carregar(cid); }
+          catch (e) { toast(e.message, "error"); }
         };
       } catch (e) {
         body.innerHTML = `<div class="empty"><i class="fa-solid fa-triangle-exclamation"></i>${escC(e.message)}</div>`;

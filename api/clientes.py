@@ -59,8 +59,12 @@ def listar():
             "SELECT cliente_id, SUM(CASE WHEN tipo='credito' THEN valor ELSE -valor END) AS s "
             f"FROM clientes_conta WHERE cliente_id IN ({','.join('?' * len(ids))}) GROUP BY cliente_id",
             ids)}
+        pts = {r["cliente_id"]: int(r["p"] or 0) for r in query(
+            "SELECT cliente_id, SUM(pontos) AS p FROM fidelidade_mov "
+            f"WHERE cliente_id IN ({','.join('?' * len(ids))}) GROUP BY cliente_id", ids)}
         for c in lista:
             c["saldo_conta"] = saldos.get(c["id"], 0.0)
+            c["pontos_fidelidade"] = pts.get(c["id"], 0)
     return jsonify({
         "dados": lista,
         "total": total,

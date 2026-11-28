@@ -76,6 +76,17 @@ def atualizar_pagamento_os(os_id, pago, momento):
         if comissao_no_recebimento():
             query(f"UPDATE comissoes SET liberada_em=NULL WHERE origem='os' "
                   f"AND origem_id IN ({marcas})", ids, commit=True)
+    # Programa de fidelidade: pontua o registro pago (ou retira no estorno).
+    # Falha aqui nunca pode impedir o recebimento/estorno.
+    try:
+        from api import fidelidade
+        if pago:
+            fidelidade.creditar_pagamento(os_id)
+        else:
+            fidelidade.estornar_pagamento(os_id)
+    except Exception:
+        import traceback
+        traceback.print_exc()
 
 
 def liberar_ao_gerar(os_reg, momento):

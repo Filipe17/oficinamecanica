@@ -24,7 +24,7 @@
 8. ✅ **Conta corrente do cliente** — Clientes → coluna *Saldo a favor*: extrato e lançamentos manuais. Pagar a mais numa baixa do Financeiro vira saldo; o saldo paga contas no Financeiro ("saldo do cliente") e no Caixa ("Saldo do cliente", sem entrar na gaveta); estorno no Caixa devolve o saldo.
 9. ✅ **Comissão sobre recebimento** — Configurações → Modo de Operação → *Comissão do mecânico*: na finalização (padrão) ou no recebimento (pendente até a OS ser paga no Caixa ou no Financeiro, volta a pendente no estorno). Relatório de comissões mostra o liberado no período e o que aguarda pagamento.
 10. ✅ **Conciliação bancária** — Financeiro → aba *Conciliação*: importa o extrato OFX (sem duplicar), sugere o lançamento baixado de mesmo valor e data próxima (cartão pelo valor líquido), concilia em lote ou um a um, cria lançamento a partir da transação (tarifas etc.), ignora e desfaz.
-11. ⬜ **Programa de fidelidade** — pontos por serviço.
+11. ✅ **Programa de fidelidade** — Configurações → Modo de Operação (desativado por padrão): pontos quando a OS é paga (Caixa ou Financeiro; o pago com saldo não pontua), estorno retira os pontos, resgate vira saldo a favor do cliente. Clientes → coluna *Pontos* com extrato, resgate e ajuste manual.
 12. ✅ **Filtro Kanban por mecânico** — o mecânico vê só as próprias OS; os demais perfis têm o filtro *Mecânico* (inclui "Sem mecânico") na lista e no Kanban, lembrado pelo navegador.
 
 ---
