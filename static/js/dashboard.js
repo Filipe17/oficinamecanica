@@ -25,6 +25,7 @@
     aberta: "Aberta", em_analise: "Em análise", aguardando_aprovacao: "Aguard. aprovação",
     aguardando_pecas: "Aguard. peças", em_execucao: "Em execução",
     finalizada_mecanico: "Finaliz. mecânico", finalizada: "Finalizada", cancelada: "Cancelada",
+    cliente_aprovou: "Cliente aprovou",
   };
   const STATUS_AG = {
     agendado: ["Agendado", "dash-pill--neutro"],
@@ -35,12 +36,19 @@
   const skel = (n, cls = "") => Array.from({ length: n }, () => `<div class="dash-skel ${cls}"></div>`).join("");
   Layout.set(`
     <div class="page-head">
-      <div><h1>Visão geral</h1><p>Agendamentos, clientes, financeiro e oficina</p></div>
+      <div><h1>Visão geral</h1><p id="dash-sub">Agendamentos, clientes, financeiro e oficina</p></div>
       <form class="dash-filtro" id="dash-filtro" autocomplete="off">
         <label>Data início<input type="date" id="dash-ini" required></label>
         <label>Data fim<input type="date" id="dash-fim" required></label>
       </form>
     </div>
+    <form class="dash-filtro dash-filtro--linha" id="dash-filtro2" autocomplete="off">
+      <label>Cliente<select id="dash-cli"><option value="">Todos os clientes</option></select></label>
+      <label>Veículo<select id="dash-vei"><option value="">Todos os veículos</option></select></label>
+      <label>OS<select id="dash-os"><option value="">Todas as OS</option></select></label>
+      <label>Orçamento<select id="dash-orc"><option value="">Todos os orçamentos</option></select></label>
+      <button type="button" class="btn btn--ghost btn--sm" id="dash-limpar" hidden><i class="fa-solid fa-xmark"></i> Limpar filtros</button>
+    </form>
 
     <h2 class="dash-titulo">Agendamentos e clientes</h2>
     <section class="dash-ag" id="dash-ag">${skel(3, "dash-skel--alto")}</section>
@@ -357,14 +365,79 @@
   campoIni.value = `${hoje.getFullYear()}-01-01`;
   campoFim.value = iso(hoje);
 
+  // ---- Filtros de cliente, veículo, OS e orçamento ----
+  const selCli = document.getElementById("dash-cli");
+  const selVei = document.getElementById("dash-vei");
+  const selOs = document.getElementById("dash-os");
+  const selOrc = document.getElementById("dash-orc");
+  const btnLimpar = document.getElementById("dash-limpar");
+  let listas = { veiculos: [], os: [], orcamentos: [] };
+
+  const preencher = (sel, todos, itens, rotulo) => {
+    const atual = sel.value;
+    sel.innerHTML = `<option value="">${todos}</option>` +
+      itens.map((x) => `<option value="${x.id}">${esc(rotulo(x))}</option>`).join("");
+    sel.value = itens.some((x) => String(x.id) === atual) ? atual : "";
+  };
+  const rotuloOrdem = (pref) => (o) =>
+    [o.numero || `${pref} ${o.id}`, o.cliente, o.placa, STATUS_OS[o.status] || o.status].filter(Boolean).join(" · ");
+
+  async function carregarOpcoes() {
+    const qs = new URLSearchParams();
+    if (selCli.value) qs.set("cliente_id", selCli.value);
+    if (selVei.value) qs.set("veiculo_id", selVei.value);
+    listas = await API.get("/api/dashboard/opcoes?" + qs);
+    if (selCli.options.length <= 1) preencher(selCli, "Todos os clientes", listas.clientes, (c) => c.nome);
+    preencher(selVei, "Todos os veículos", listas.veiculos,
+      (v) => [v.placa, [v.marca, v.modelo].filter(Boolean).join(" ")].filter(Boolean).join(" · "));
+    preencher(selOs, "Todas as OS", listas.os, rotuloOrdem("OS"));
+    preencher(selOrc, "Todos os orçamentos", listas.orcamentos, rotuloOrdem("Orç."));
+  }
+
+  const filtroAtivo = () => !!(selCli.value || selVei.value || selOs.value || selOrc.value);
+
+  selCli.addEventListener("change", async () => {
+    selVei.value = ""; selOs.value = ""; selOrc.value = "";
+    await carregarOpcoes(); aplicarFiltro();
+  });
+  selVei.addEventListener("change", async () => {
+    const v = listas.veiculos.find((x) => String(x.id) === selVei.value);
+    if (v && v.cliente_id && !selCli.value) selCli.value = String(v.cliente_id);
+    await carregarOpcoes(); aplicarFiltro();
+  });
+  selOs.addEventListener("change", aplicarFiltro);
+  selOrc.addEventListener("change", aplicarFiltro);
+  btnLimpar.addEventListener("click", async () => {
+    selCli.value = ""; selVei.value = ""; selOs.value = ""; selOrc.value = "";
+    await carregarOpcoes(); aplicarFiltro();
+  });
+
   async function carregar() {
     const qs = new URLSearchParams({ inicio: campoIni.value, fim: campoFim.value });
-    const [d, gar, aniv] = await Promise.all([
+    if (selCli.value) qs.set("cliente_id", selCli.value);
+    if (selVei.value) qs.set("veiculo_id", selVei.value);
+    if (selOs.value) qs.set("os_id", selOs.value);
+    if (selOrc.value) qs.set("orcamento_id", selOrc.value);
+    let [d, gar, aniv] = await Promise.all([
       API.get("/api/dashboard?" + qs),
       API.get("/api/garantias/vencendo").then((r) => r.dados || []).catch(() => []),
       API.get("/api/clientes/aniversariantes?dias=7").then((r) => r.dados || []).catch(() => []),
     ]);
+    // Garantias e aniversariantes vêm de outras rotas: aplica o filtro aqui.
+    if (d.filtro && d.filtro.ativo) {
+      const ids = [selOs.value, selOrc.value].filter(Boolean).map(String);
+      gar = gar.filter((g) =>
+        (!selCli.value || String(g.cliente_id) === selCli.value) &&
+        (!selVei.value || String(g.veiculo_id) === selVei.value) &&
+        (!ids.length || ids.includes(String(g.os_id))));
+      const clis = new Set((d.filtro.clientes || []).map(String));
+      aniv = aniv.filter((c) => clis.has(String(c.id)));
+    }
     ultimo = d;
+    btnLimpar.hidden = !filtroAtivo();
+    document.getElementById("dash-sub").textContent = d.filtro && d.filtro.pdv_excluido
+      ? "Filtrando por veículo, OS ou orçamento: as vendas do PDV não entram nas contas."
+      : "Agendamentos, clientes, financeiro e oficina";
     renderAgendamentos(d.agendamentos, d.sexo);
     renderKpis(d.financeiro, d.periodo);
     renderAtencao(d, gar, aniv);
@@ -385,7 +458,7 @@
   campoFim.addEventListener("change", aplicarFiltro);
   document.getElementById("dash-filtro").addEventListener("submit", (e) => { e.preventDefault(); aplicarFiltro(); });
 
-  await aplicarFiltro();
+  await Promise.all([aplicarFiltro(), carregarOpcoes().catch(() => {})]);
   window.__recarregarIntervalo = 30000;
   window.__recarregar = carregar;
 })();

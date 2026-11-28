@@ -65,15 +65,111 @@ def _serie(sql, params=()):
     return {r["chave"]: float(r["total"] or 0) for r in query(sql, params) if r.get("chave")}
 
 
-def _receita_despesa(ini, fim):
+def _ler_id(nome):
+    """Lê um id inteiro positivo da query string (ou None)."""
+    try:
+        v = int(request.args.get(nome) or 0)
+        return v if v > 0 else None
+    except ValueError:
+        return None
+
+
+class _Filtro:
+    """
+    Filtros de cliente, veículo, OS e orçamento do Dashboard.
+
+    Cada método devolve um trecho " AND ..." e seus parâmetros para uma
+    tabela. OS e orçamento são linhas de ordens_servico (eh_orcamento 0/1);
+    escolhidos os dois, valem os dois. O PDV não tem veículo nem OS, então
+    some das contas quando um desses filtros está ativo.
+    """
+
+    def __init__(self):
+        self.cliente = _ler_id("cliente_id")
+        self.veiculo = _ler_id("veiculo_id")
+        self.ids = [i for i in (_ler_id("os_id"), _ler_id("orcamento_id")) if i]
+        self.ativo = bool(self.cliente or self.veiculo or self.ids)
+
+    def _ids_sql(self):
+        return ",".join("?" * len(self.ids))
+
+    def ordens(self, p="o"):
+        """Para ordens_servico com o apelido `p`."""
+        c, a = [], []
+        if self.cliente:
+            c.append(f"{p}.cliente_id=?"); a.append(self.cliente)
+        if self.veiculo:
+            c.append(f"{p}.veiculo_id=?"); a.append(self.veiculo)
+        if self.ids:
+            c.append(f"{p}.id IN ({self._ids_sql()})"); a += self.ids
+        return "".join(" AND " + x for x in c), tuple(a)
+
+    def financeiro(self, p="f"):
+        c, a = [], []
+        if self.cliente:
+            c.append(f"{p}.cliente_id=?"); a.append(self.cliente)
+        if self.veiculo:
+            c.append(f"{p}.os_id IN (SELECT id FROM ordens_servico WHERE veiculo_id=?)"); a.append(self.veiculo)
+        if self.ids:
+            c.append(f"{p}.os_id IN ({self._ids_sql()})"); a += self.ids
+        return "".join(" AND " + x for x in c), tuple(a)
+
+    def vendas(self, p="vd"):
+        if self.veiculo or self.ids:
+            return " AND 1=0", ()
+        if self.cliente:
+            return f" AND {p}.cliente_id=?", (self.cliente,)
+        return "", ()
+
+    def agendamentos(self, p="a"):
+        c, a = [], []
+        if self.cliente:
+            c.append(f"{p}.cliente_id=?"); a.append(self.cliente)
+        if self.veiculo:
+            c.append(f"{p}.veiculo_id=?"); a.append(self.veiculo)
+        if self.ids:
+            c.append(f"{p}.os_id IN ({self._ids_sql()})"); a += self.ids
+        return "".join(" AND " + x for x in c), tuple(a)
+
+    def clientes(self, p="c"):
+        c, a = [], []
+        if self.cliente:
+            c.append(f"{p}.id=?"); a.append(self.cliente)
+        if self.veiculo:
+            c.append(f"{p}.id IN (SELECT cliente_id FROM veiculos WHERE id=?)"); a.append(self.veiculo)
+        if self.ids:
+            c.append(f"{p}.id IN (SELECT cliente_id FROM ordens_servico WHERE id IN ({self._ids_sql()}))")
+            a += self.ids
+        return "".join(" AND " + x for x in c), tuple(a)
+
+    def produtos(self, p="p"):
+        """Só os produtos usados nas OS/orçamentos que passam no filtro."""
+        if not self.ativo:
+            return "", ()
+        sql_o, a = self.ordens("o2")
+        return (f" AND {p}.id IN (SELECT i2.referencia_id FROM os_itens i2 "
+                f"JOIN ordens_servico o2 ON o2.id=i2.os_id WHERE i2.tipo='produto'{sql_o})"), a
+
+    def so_os(self, p="o"):
+        """Ordens que contam como OS: as OS e, se escolhido, o orçamento do filtro."""
+        if self.ids:
+            return f" AND ({p}.eh_orcamento=0 OR {p}.id IN ({self._ids_sql()}))", tuple(self.ids)
+        return f" AND {p}.eh_orcamento=0", ()
+
+
+def _receita_despesa(ini, fim, flt):
     """Receita (financeiro recebido + PDV) e despesa paga entre ini e fim."""
     i, f = ini.isoformat(), fim.isoformat()
-    rec = _um("SELECT COALESCE(SUM(valor_pago),0) FROM financeiro WHERE tipo='receber' "
-              "AND status IN ('pago','parcial') AND substr(pago_em,1,10) BETWEEN ? AND ?", (i, f))
-    pdv = _um("SELECT COALESCE(SUM(total),0) FROM vendas "
-              "WHERE substr(criado_em,1,10) BETWEEN ? AND ?", (i, f))
-    desp = _um("SELECT COALESCE(SUM(valor_pago),0) FROM financeiro WHERE tipo='pagar' "
-               "AND status IN ('pago','parcial') AND substr(pago_em,1,10) BETWEEN ? AND ?", (i, f))
+    sf, af = flt.financeiro("f")
+    sv, av = flt.vendas("vd")
+    rec = _um("SELECT COALESCE(SUM(f.valor_pago),0) FROM financeiro f WHERE f.tipo='receber' "
+              f"AND f.status IN ('pago','parcial') AND substr(f.pago_em,1,10) BETWEEN ? AND ?{sf}",
+              (i, f) + af)
+    pdv = _um("SELECT COALESCE(SUM(vd.total),0) FROM vendas vd "
+              f"WHERE substr(vd.criado_em,1,10) BETWEEN ? AND ?{sv}", (i, f) + av)
+    desp = _um("SELECT COALESCE(SUM(f.valor_pago),0) FROM financeiro f WHERE f.tipo='pagar' "
+               f"AND f.status IN ('pago','parcial') AND substr(f.pago_em,1,10) BETWEEN ? AND ?{sf}",
+               (i, f) + af)
     return round(float(rec) + float(pdv), 2), round(float(desp), 2)
 
 
@@ -87,61 +183,74 @@ def dashboard():
     ano até hoje) vale para: agendamentos e comparecimento, receita e lucro
     (comparados com o período anterior de mesmo tamanho), gráficos de fluxo e
     faturamento, OS por status e serviços mais vendidos.
-    Mostram a situação de agora, sem filtro: a receber, em atraso, OS em
+    Mostram a situação de agora, sem período: a receber, em atraso, OS em
     aberto, listas de atenção, clientes por sexo e próximos agendamentos.
+
+    Filtros ?cliente_id=, ?veiculo_id=, ?os_id= e ?orcamento_id= valem para
+    todos os blocos (ver _Filtro).
     Receita = contas a receber pagas no financeiro (inclui OS e orçamentos)
     + vendas do PDV, que não passam pelo financeiro.
     """
     from api.financeiro import _marcar_atrasados
     _marcar_atrasados()
 
+    flt = _Filtro()
     hoje = date.today()
     hoje_iso = hoje.isoformat()
     semana_fim = (hoje + timedelta(days=6)).isoformat()
     ini, fim = _periodo()
     i_iso, f_iso = ini.isoformat(), fim.isoformat()
+    per = (i_iso, f_iso)
+
+    sf, af = flt.financeiro("f")
+    sv, av = flt.vendas("vd")
+    so, ao = flt.ordens("o")
+    sa, aa = flt.agendamentos("a")
+    sc, ac = flt.clientes("c")
+    sos, aos = flt.so_os("o")
 
     # ---- Séries dos gráficos de tempo ----
     tam, chaves = _baldes(ini, fim)
-    k_pago = f"substr(pago_em,1,{tam})"
-    k_venda = f"substr(criado_em,1,{tam})"
-    k_os = f"substr(COALESCE(pago_em, data, criado_em),1,{tam})"
+    k_pago = f"substr(f.pago_em,1,{tam})"
+    k_venda = f"substr(vd.criado_em,1,{tam})"
+    k_os = f"substr(COALESCE(o.pago_em, o.data, o.criado_em),1,{tam})"
     recebido = _serie(
-        f"SELECT {k_pago} AS chave, SUM(valor_pago) AS total FROM financeiro "
-        "WHERE tipo='receber' AND status IN ('pago','parcial') "
-        f"AND substr(pago_em,1,10) BETWEEN ? AND ? GROUP BY {k_pago}", (i_iso, f_iso))
+        f"SELECT {k_pago} AS chave, SUM(f.valor_pago) AS total FROM financeiro f "
+        "WHERE f.tipo='receber' AND f.status IN ('pago','parcial') "
+        f"AND substr(f.pago_em,1,10) BETWEEN ? AND ?{sf} GROUP BY {k_pago}", per + af)
     pago = _serie(
-        f"SELECT {k_pago} AS chave, SUM(valor_pago) AS total FROM financeiro "
-        "WHERE tipo='pagar' AND status IN ('pago','parcial') "
-        f"AND substr(pago_em,1,10) BETWEEN ? AND ? GROUP BY {k_pago}", (i_iso, f_iso))
+        f"SELECT {k_pago} AS chave, SUM(f.valor_pago) AS total FROM financeiro f "
+        "WHERE f.tipo='pagar' AND f.status IN ('pago','parcial') "
+        f"AND substr(f.pago_em,1,10) BETWEEN ? AND ?{sf} GROUP BY {k_pago}", per + af)
     pdv = _serie(
-        f"SELECT {k_venda} AS chave, SUM(total) AS total FROM vendas "
-        f"WHERE substr(criado_em,1,10) BETWEEN ? AND ? GROUP BY {k_venda}", (i_iso, f_iso))
+        f"SELECT {k_venda} AS chave, SUM(vd.total) AS total FROM vendas vd "
+        f"WHERE substr(vd.criado_em,1,10) BETWEEN ? AND ?{sv} GROUP BY {k_venda}", per + av)
     os_fat = _serie(
-        f"SELECT {k_os} AS chave, SUM(total) AS total FROM ordens_servico "
-        "WHERE status='finalizada' "
-        f"AND substr(COALESCE(pago_em, data, criado_em),1,10) BETWEEN ? AND ? GROUP BY {k_os}",
-        (i_iso, f_iso))
+        f"SELECT {k_os} AS chave, SUM(o.total) AS total FROM ordens_servico o "
+        "WHERE o.status='finalizada' "
+        f"AND substr(COALESCE(o.pago_em, o.data, o.criado_em),1,10) BETWEEN ? AND ?{so} GROUP BY {k_os}",
+        per + ao)
 
     entradas = [round(recebido.get(k, 0) + pdv.get(k, 0), 2) for k in chaves]
     saidas = [round(pago.get(k, 0), 2) for k in chaves]
     faturamento = [round(os_fat.get(k, 0) + pdv.get(k, 0), 2) for k in chaves]
 
     # ---- Receita e lucro do período, contra o período anterior ----
-    receita, despesa = _receita_despesa(ini, fim)
+    receita, despesa = _receita_despesa(ini, fim, flt)
     dur = (fim - ini).days + 1
     ant_fim = ini - timedelta(days=1)
     ant_ini = ant_fim - timedelta(days=dur - 1)
-    receita_ant, _ = _receita_despesa(ant_ini, ant_fim)
+    receita_ant, _ = _receita_despesa(ant_ini, ant_fim, flt)
 
-    # ---- Situação atual (sem filtro) ----
+    # ---- Situação atual (sem período) ----
     receber = query(
-        "SELECT COUNT(*) AS qtd, COALESCE(SUM(valor - COALESCE(valor_pago,0)),0) AS total "
-        "FROM financeiro WHERE tipo='receber' AND status IN ('aberto','parcial','atrasado')",
-        fetchone=True) or {}
+        "SELECT COUNT(*) AS qtd, COALESCE(SUM(f.valor - COALESCE(f.valor_pago,0)),0) AS total "
+        f"FROM financeiro f WHERE f.tipo='receber' AND f.status IN ('aberto','parcial','atrasado'){sf}",
+        af, fetchone=True) or {}
     atraso = query(
-        "SELECT COUNT(*) AS qtd, COALESCE(SUM(valor - COALESCE(valor_pago,0)),0) AS total "
-        "FROM financeiro WHERE tipo='receber' AND status='atrasado'", fetchone=True) or {}
+        "SELECT COUNT(*) AS qtd, COALESCE(SUM(f.valor - COALESCE(f.valor_pago,0)),0) AS total "
+        f"FROM financeiro f WHERE f.tipo='receber' AND f.status='atrasado'{sf}",
+        af, fetchone=True) or {}
 
     financeiro = {
         "receita": receita,
@@ -151,33 +260,33 @@ def dashboard():
         "a_receber_qtd": int(receber.get("qtd") or 0),
         "atraso_total": round(float(atraso.get("total") or 0), 2),
         "atraso_qtd": int(atraso.get("qtd") or 0),
-        "os_abertas": _um("SELECT COUNT(*) FROM ordens_servico "
-                          "WHERE eh_orcamento=0 AND status NOT IN ('finalizada','cancelada')"),
-        "os_aguardando_pecas": _um("SELECT COUNT(*) FROM ordens_servico "
-                                   "WHERE eh_orcamento=0 AND status='aguardando_pecas'"),
+        "os_abertas": _um("SELECT COUNT(*) FROM ordens_servico o "
+                          f"WHERE o.status NOT IN ('finalizada','cancelada'){sos}{so}", aos + ao),
+        "os_aguardando_pecas": _um("SELECT COUNT(*) FROM ordens_servico o "
+                                   f"WHERE o.status='aguardando_pecas'{sos}{so}", aos + ao),
     }
 
     # ---- Agendamentos do período ----
     ag = query(
-        "SELECT COUNT(*) AS total, COUNT(DISTINCT cliente_id) AS clientes, "
-        "SUM(CASE WHEN status='compareceu' THEN 1 ELSE 0 END) AS vieram, "
-        "SUM(CASE WHEN status='faltou' THEN 1 ELSE 0 END) AS faltaram "
-        "FROM agendamentos WHERE substr(data,1,10) BETWEEN ? AND ? AND status<>'cancelado'",
-        (i_iso, f_iso), fetchone=True) or {}
+        "SELECT COUNT(*) AS total, COUNT(DISTINCT a.cliente_id) AS clientes, "
+        "SUM(CASE WHEN a.status='compareceu' THEN 1 ELSE 0 END) AS vieram, "
+        "SUM(CASE WHEN a.status='faltou' THEN 1 ELSE 0 END) AS faltaram "
+        "FROM agendamentos a WHERE substr(a.data,1,10) BETWEEN ? AND ? "
+        f"AND a.status<>'cancelado'{sa}", per + aa, fetchone=True) or {}
     agendamentos = {
         "total": int(ag.get("total") or 0),
         "clientes": int(ag.get("clientes") or 0),
         "vieram": int(ag.get("vieram") or 0),
         "faltaram": int(ag.get("faltaram") or 0),
-        "semana": _um("SELECT COUNT(*) FROM agendamentos WHERE data>=? AND data<=? "
-                      "AND status IN ('agendado','confirmado')", (hoje_iso, semana_fim)),
+        "semana": _um("SELECT COUNT(*) FROM agendamentos a WHERE a.data>=? AND a.data<=? "
+                      f"AND a.status IN ('agendado','confirmado'){sa}", (hoje_iso, semana_fim) + aa),
     }
 
-    # ---- Clientes por sexo (todos os cadastrados) ----
+    # ---- Clientes por sexo (cadastrados; com filtro, os clientes do filtro) ----
     sx = query(
-        "SELECT SUM(CASE WHEN sexo='F' THEN 1 ELSE 0 END) AS f, "
-        "SUM(CASE WHEN sexo='M' THEN 1 ELSE 0 END) AS m, COUNT(*) AS total FROM clientes",
-        fetchone=True) or {}
+        "SELECT SUM(CASE WHEN c.sexo='F' THEN 1 ELSE 0 END) AS f, "
+        "SUM(CASE WHEN c.sexo='M' THEN 1 ELSE 0 END) AS m, COUNT(*) AS total "
+        f"FROM clientes c WHERE 1=1{sc}", ac, fetchone=True) or {}
     sexo = {"feminino": int(sx.get("f") or 0), "masculino": int(sx.get("m") or 0),
             "total": int(sx.get("total") or 0)}
 
@@ -186,24 +295,28 @@ def dashboard():
         "SELECT f.id, COALESCE(c.nome, f.descricao) AS nome, f.vencimento, "
         "(f.valor - COALESCE(f.valor_pago,0)) AS falta FROM financeiro f "
         "LEFT JOIN clientes c ON c.id=f.cliente_id "
-        "WHERE f.tipo='receber' AND f.status='atrasado' ORDER BY f.vencimento LIMIT 5")
+        f"WHERE f.tipo='receber' AND f.status='atrasado'{sf} ORDER BY f.vencimento LIMIT 5", af)
+    sp, ap = flt.produtos("p")
     criticos = query(
-        "SELECT id, nome, estoque_atual, estoque_minimo FROM produtos "
-        "WHERE estoque_minimo>0 AND estoque_atual<=estoque_minimo "
-        "ORDER BY estoque_atual, nome LIMIT 5")
+        "SELECT p.id, p.nome, p.estoque_atual, p.estoque_minimo FROM produtos p "
+        f"WHERE p.estoque_minimo>0 AND p.estoque_atual<=p.estoque_minimo{sp} "
+        "ORDER BY p.estoque_atual, p.nome LIMIT 5", ap)
+    clientes_filtro = None
+    if flt.ativo:
+        clientes_filtro = [r["id"] for r in query(f"SELECT c.id FROM clientes c WHERE 1=1{sc}", ac)]
 
     # ---- Gráficos de barras (OS abertas no período) ----
     os_status = query(
-        "SELECT status, COUNT(*) AS total FROM ordens_servico "
-        "WHERE eh_orcamento=0 AND status<>'cancelada' "
-        "AND substr(COALESCE(data, criado_em),1,10) BETWEEN ? AND ? "
-        "GROUP BY status ORDER BY COUNT(*) DESC", (i_iso, f_iso))
+        "SELECT o.status, COUNT(*) AS total FROM ordens_servico o "
+        "WHERE o.status<>'cancelada' "
+        f"AND substr(COALESCE(o.data, o.criado_em),1,10) BETWEEN ? AND ?{sos}{so} "
+        "GROUP BY o.status ORDER BY COUNT(*) DESC", per + aos + ao)
     servicos_top = query(
         "SELECT i.descricao, COUNT(*) AS qtd FROM os_itens i "
         "JOIN ordens_servico o ON o.id=i.os_id "
         "WHERE i.tipo='servico' AND o.status<>'cancelada' "
-        "AND substr(COALESCE(o.data, o.criado_em),1,10) BETWEEN ? AND ? "
-        "GROUP BY i.descricao ORDER BY COUNT(*) DESC LIMIT 6", (i_iso, f_iso))
+        f"AND substr(COALESCE(o.data, o.criado_em),1,10) BETWEEN ? AND ?{so} "
+        "GROUP BY i.descricao ORDER BY COUNT(*) DESC LIMIT 6", per + ao)
 
     # ---- Próximos agendamentos ----
     proximos = query(
@@ -213,12 +326,14 @@ def dashboard():
         "LEFT JOIN clientes c ON c.id=a.cliente_id "
         "LEFT JOIN veiculos v ON v.id=a.veiculo_id "
         "LEFT JOIN servicos s ON s.id=a.servico_id "
-        "WHERE a.data>=? AND a.status IN ('agendado','confirmado') "
-        "ORDER BY a.data, a.hora LIMIT 10", (hoje_iso,))
+        f"WHERE a.data>=? AND a.status IN ('agendado','confirmado'){sa} "
+        "ORDER BY a.data, a.hora LIMIT 10", (hoje_iso,) + aa)
 
     return jsonify({
         "periodo": {"inicio": i_iso, "fim": f_iso, "dias": dur,
                     "anterior_inicio": ant_ini.isoformat(), "anterior_fim": ant_fim.isoformat()},
+        "filtro": {"ativo": flt.ativo, "clientes": clientes_filtro,
+                   "pdv_excluido": bool(flt.veiculo or flt.ids)},
         "agendamentos": agendamentos,
         "sexo": sexo,
         "financeiro": financeiro,
@@ -231,6 +346,43 @@ def dashboard():
         "servicos_top": servicos_top,
         "proximos": proximos,
     })
+
+
+@relatorios_bp.route("/api/dashboard/opcoes", methods=["GET"])
+@login_obrigatorio
+def dashboard_opcoes():
+    """
+    Opções dos filtros do Dashboard. Com ?cliente_id= os veículos, OS e
+    orçamentos ficam só os desse cliente; com ?veiculo_id=, OS e orçamentos
+    só os desse veículo.
+    """
+    cid, vid = _ler_id("cliente_id"), _ler_id("veiculo_id")
+    clientes = query("SELECT id, nome FROM clientes ORDER BY nome LIMIT 2000")
+
+    sql_v, a_v = "", ()
+    if cid:
+        sql_v, a_v = " WHERE v.cliente_id=?", (cid,)
+    veiculos = query(
+        "SELECT v.id, v.placa, v.modelo, v.marca, v.cliente_id FROM veiculos v"
+        f"{sql_v} ORDER BY v.placa LIMIT 2000", a_v)
+
+    c, a = [], []
+    if cid:
+        c.append("o.cliente_id=?"); a.append(cid)
+    if vid:
+        c.append("o.veiculo_id=?"); a.append(vid)
+    extra = "".join(" AND " + x for x in c)
+
+    def ordens(eh_orc):
+        return query(
+            "SELECT o.id, o.numero, o.status, o.cliente_id, o.veiculo_id, "
+            "c.nome AS cliente, v.placa FROM ordens_servico o "
+            "LEFT JOIN clientes c ON c.id=o.cliente_id "
+            "LEFT JOIN veiculos v ON v.id=o.veiculo_id "
+            f"WHERE o.eh_orcamento=?{extra} ORDER BY o.id DESC LIMIT 500", (eh_orc,) + tuple(a))
+
+    return jsonify({"clientes": clientes, "veiculos": veiculos,
+                    "os": ordens(0), "orcamentos": ordens(1)})
 
 
 # -------------------------------------------------------------------------

@@ -222,7 +222,7 @@ def garantias_vencendo():
     query("UPDATE garantias SET status='vencida' WHERE data_fim < ? AND status='vigente'",
           (hoje.isoformat(),), commit=True)
     lista = query(
-        "SELECT g.id, g.os_id, g.descricao, g.data_fim, "
+        "SELECT g.id, g.os_id, g.veiculo_id, g.descricao, g.data_fim, "
         "c.id AS cliente_id, c.nome AS cliente_nome, c.telefone, c.whatsapp, "
         "v.placa AS veiculo_placa, v.modelo AS veiculo_modelo, v.marca AS veiculo_marca, "
         "o.numero AS os_numero "
