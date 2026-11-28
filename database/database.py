@@ -566,6 +566,32 @@ def init_db():
             usuario_id INTEGER,
             criado_em TEXT
         )""",
+        # ---------------- Conciliação bancária (extratos OFX) ----------------
+        f"""CREATE TABLE IF NOT EXISTS conciliacao_extratos (
+            id {pk},
+            banco TEXT,                       -- BANKID/ORG do OFX
+            conta TEXT,                       -- ACCTID do OFX
+            arquivo TEXT,                     -- nome do arquivo importado
+            inicio TEXT, fim TEXT,            -- período do extrato (YYYY-MM-DD)
+            saldo_final REAL,                 -- LEDGERBAL do OFX
+            usuario_id INTEGER,
+            criado_em TEXT
+        )""",
+        f"""CREATE TABLE IF NOT EXISTS conciliacao_transacoes (
+            id {pk},
+            extrato_id INTEGER REFERENCES conciliacao_extratos(id),
+            conta TEXT,
+            fitid TEXT,                       -- id da transação no banco (evita importar 2x)
+            data TEXT,                        -- YYYY-MM-DD
+            valor REAL,                       -- positivo = crédito, negativo = débito
+            descricao TEXT,
+            documento TEXT,
+            status TEXT DEFAULT 'pendente',   -- pendente, conciliada, ignorada
+            financeiro_id INTEGER,            -- lançamento conciliado
+            conciliado_por INTEGER,
+            conciliado_em TEXT,
+            criado_em TEXT
+        )""",
         # ---------------- Taxas de cartão (maquininha) ----------------
         f"""CREATE TABLE IF NOT EXISTS taxas_cartao (
             id {pk},

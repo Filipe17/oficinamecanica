@@ -47,7 +47,8 @@
       <button class="tab active" data-tipo="receber">Contas a receber</button>
       <button class="tab" data-tipo="pagar">Contas a pagar</button>
       ${["administrador", "gerente", "financeiro"].includes(Layout.usuario?.perfil)
-        ? `<button class="tab" data-tipo="projecao"><i class="fa-solid fa-chart-line"></i> Fluxo projetado</button>` : ""}
+        ? `<button class="tab" data-tipo="projecao"><i class="fa-solid fa-chart-line"></i> Fluxo projetado</button>
+           <button class="tab" data-tipo="conciliacao"><i class="fa-solid fa-building-columns"></i> Conciliação</button>` : ""}
     </div>
     <div class="fin-totais stat-grid" id="fin-totais"></div>
     <div class="card"><div class="card__body" id="fin-tabela">
@@ -61,7 +62,7 @@
     document.querySelectorAll("#fin-tabs .tab").forEach((t) => t.classList.remove("active"));
     b.classList.add("active"); tipo = b.dataset.tipo;
     // O formulário de lançamento depende de receber/pagar: some na aba de projeção.
-    document.getElementById("fin-novo").style.display = tipo === "projecao" ? "none" : "";
+    document.getElementById("fin-novo").style.display = ["projecao", "conciliacao"].includes(tipo) ? "none" : "";
     carregar();
   });
 
@@ -177,8 +178,186 @@
     });
   }
 
+  // -------------------------------------------------------------------------
+  // Conciliação bancária: importa o extrato OFX e casa cada transação com um
+  // lançamento já baixado no financeiro.
+  // -------------------------------------------------------------------------
+  const CONC = "/api/financeiro/conciliacao";
+  const conc = { extratoId: null };
+  const podeExcluirExtrato = ["administrador", "gerente"].includes(Layout.usuario?.perfil);
+
+  // Bancos brasileiros costumam gerar OFX em Windows-1252: decodifica certo os acentos
+  async function lerArquivoOfx(arquivo) {
+    const buf = await arquivo.arrayBuffer();
+    const cabecalho = new TextDecoder("ascii").decode(buf.slice(0, 400)).toUpperCase();
+    if (/CHARSET:\s*1252|ENCODING:\s*USASCII|ISO-8859/.test(cabecalho)) return new TextDecoder("windows-1252").decode(buf);
+    try { return new TextDecoder("utf-8", { fatal: true }).decode(buf); }
+    catch (_) { return new TextDecoder("windows-1252").decode(buf); }
+  }
+
+  async function carregarConciliacao() {
+    const alvo = document.getElementById("fin-tabela");
+    document.getElementById("fin-totais").innerHTML = "";
+    alvo.innerHTML = `<div class="loading"><i class="fa-solid fa-spinner spin"></i></div>`;
+    let extratos = [];
+    try { extratos = (await API.get(`${CONC}/extratos`)).dados || []; }
+    catch (e) { alvo.innerHTML = `<div class="empty"><i class="fa-solid fa-triangle-exclamation"></i>${esc(e.message)}</div>`; return; }
+    if (conc.extratoId && !extratos.some((x) => x.id === conc.extratoId)) conc.extratoId = null;
+    if (!conc.extratoId && extratos.length) conc.extratoId = extratos[0].id;
+
+    alvo.innerHTML = `
+      <div class="toolbar" style="flex-wrap:wrap;gap:.75rem;align-items:flex-end">
+        <div class="field" style="margin:0"><label>Importar extrato do banco (.ofx)</label>
+          <div style="display:flex;gap:.4rem">
+            <input type="file" id="conc-arquivo" accept=".ofx,.OFX">
+            <button class="btn btn--primary btn--sm" id="conc-importar"><i class="fa-solid fa-file-import"></i> Importar</button>
+          </div></div>
+        ${extratos.length ? `<div class="field" style="margin:0;min-width:320px"><label>Extrato</label>
+          <select id="conc-extrato">${extratos.map((x) => `<option value="${x.id}" ${x.id === conc.extratoId ? "selected" : ""}>
+            ${fmt.data(x.inicio)} a ${fmt.data(x.fim)} · conta ${esc(x.conta)} · ${x.pendentes} pendente(s) de ${x.total}</option>`).join("")}
+          </select></div>` : ""}
+      </div>
+      <p class="muted" style="font-size:.78rem;margin:.25rem 0 1rem">
+        No internet banking, exporte o extrato no formato <b>OFX</b> (às vezes chamado "Money" ou "Quicken").
+        Reimportar o mesmo arquivo não duplica transações.</p>
+      <div id="conc-corpo">${extratos.length ? `<div class="loading"><i class="fa-solid fa-spinner spin"></i></div>`
+        : `<div class="empty"><i class="fa-solid fa-building-columns"></i>Nenhum extrato importado ainda</div>`}</div>`;
+
+    document.getElementById("conc-importar").onclick = async () => {
+      const arq = document.getElementById("conc-arquivo").files[0];
+      if (!arq) { toast("Selecione o arquivo .ofx", "warning"); return; }
+      try {
+        const r = await API.post(`${CONC}/importar`, { arquivo: arq.name, conteudo: await lerArquivoOfx(arq) });
+        toast(r.novos ? `${r.novos} transação(ões) importada(s)${r.repetidos ? ` · ${r.repetidos} já existiam` : ""}` : r.msg,
+              r.novos ? "success" : "warning");
+        if (r.extrato_id) conc.extratoId = r.extrato_id;
+        carregarConciliacao();
+      } catch (e) { toast(e.message, "error"); }
+    };
+    const sel = document.getElementById("conc-extrato");
+    if (sel) sel.onchange = () => { conc.extratoId = Number(sel.value); desenharExtrato(); };
+    if (conc.extratoId) desenharExtrato();
+  }
+
+  async function desenharExtrato() {
+    const corpo = document.getElementById("conc-corpo");
+    let r;
+    try { r = await API.get(`${CONC}/extratos/${conc.extratoId}`); }
+    catch (e) { corpo.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+    const s = r.resumo, e = r.extrato;
+    document.getElementById("fin-totais").innerHTML = `
+      <div class="stat stat--info"><div class="stat__icon"><i class="fa-solid fa-list"></i></div>
+        <div class="stat__body"><div class="stat__value">${s.total}</div><div class="stat__label">Transações no extrato</div></div></div>
+      <div class="stat stat--success"><div class="stat__icon"><i class="fa-solid fa-circle-check"></i></div>
+        <div class="stat__body"><div class="stat__value">${s.conciliadas}</div><div class="stat__label">Conciliadas${s.ignoradas ? ` · ${s.ignoradas} ignorada(s)` : ""}</div></div></div>
+      <div class="stat ${s.pendentes ? "stat--warning" : "stat--success"}"><div class="stat__icon"><i class="fa-solid fa-hourglass-half"></i></div>
+        <div class="stat__body"><div class="stat__value">${s.pendentes}</div><div class="stat__label">Pendentes${s.com_sugestao ? ` · ${s.com_sugestao} com sugestão` : ""}</div></div></div>
+      ${e.saldo_final != null ? `<div class="stat stat--info"><div class="stat__icon"><i class="fa-solid fa-building-columns"></i></div>
+        <div class="stat__body"><div class="stat__value">${fmt.moeda(e.saldo_final)}</div><div class="stat__label">Saldo no banco em ${fmt.data(e.fim)}</div></div></div>` : ""}`;
+
+    const situacao = (t) => {
+      if (t.status === "conciliada") return `<span class="badge badge--success"><i class="fa-solid fa-check"></i> conciliada</span>
+        <small>${esc(t.fin_descricao || "")} · ${fmt.moeda(t.fin_valor)} · pago em ${fmt.data(String(t.fin_pago_em || "").slice(0, 10))}</small>`;
+      if (t.status === "ignorada") return `<span class="badge">ignorada</span>`;
+      if (t.sugestao) return `<span class="badge badge--info">sugestão</span>
+        <small>${esc(t.sugestao.descricao || "")}${t.sugestao.nome ? ` · ${esc(t.sugestao.nome)}` : ""} · pago em
+        ${fmt.data(String(t.sugestao.pago_em).slice(0, 10))}${t.sugestao.dias ? ` (${t.sugestao.dias} dia(s) de diferença)` : ""}</small>`;
+      return `<span class="badge badge--warning">sem correspondência</span>`;
+    };
+    const acoes = (t) => t.status !== "pendente"
+      ? `<button class="btn btn--sm btn--ghost" data-acao="desfazer" data-id="${t.id}"><i class="fa-solid fa-rotate-left"></i> Desfazer</button>`
+      : `${t.sugestao ? `<button class="btn btn--sm btn--success" data-acao="confirmar" data-id="${t.id}" data-fin="${t.sugestao.id}" title="Confirmar sugestão"><i class="fa-solid fa-check"></i></button>` : ""}
+         <button class="btn btn--sm btn--outline" data-acao="escolher" data-id="${t.id}" title="Escolher lançamento"><i class="fa-solid fa-magnifying-glass"></i></button>
+         <button class="btn btn--sm btn--outline" data-acao="criar" data-id="${t.id}" title="Criar lançamento a partir desta transação"><i class="fa-solid fa-plus"></i></button>
+         <button class="btn btn--sm btn--ghost" data-acao="ignorar" data-id="${t.id}" title="Ignorar (ex.: transferência entre contas)"><i class="fa-solid fa-eye-slash"></i></button>`;
+
+    corpo.innerHTML = `
+      <div style="display:flex;gap:.5rem;justify-content:flex-end;margin-bottom:.5rem">
+        ${s.com_sugestao ? `<button class="btn btn--primary btn--sm" id="conc-auto"><i class="fa-solid fa-wand-magic-sparkles"></i> Conciliar ${s.com_sugestao} sugestão(ões)</button>` : ""}
+        ${podeExcluirExtrato ? `<button class="btn btn--ghost btn--sm" id="conc-excluir"><i class="fa-solid fa-trash"></i> Excluir extrato</button>` : ""}
+      </div>
+      <div class="table-wrap"><table class="data">
+        <thead><tr><th>Data</th><th>Descrição no banco</th><th class="text-right">Valor</th><th>Situação</th><th class="text-right">Ações</th></tr></thead>
+        <tbody>${r.transacoes.map((t) => `<tr>
+          <td>${fmt.data(t.data)}</td>
+          <td>${esc(t.descricao || "-")}</td>
+          <td class="text-right" style="white-space:nowrap;color:${t.valor > 0 ? "var(--success,#16a34a)" : "var(--danger,#ef4444)"}">
+            ${t.valor > 0 ? "+" : "−"} ${fmt.moeda(Math.abs(t.valor))}</td>
+          <td style="max-width:380px">${situacao(t)}</td>
+          <td class="text-right" style="white-space:nowrap">${acoes(t)}</td></tr>`).join("")}
+        </tbody></table></div>`;
+
+    const porId = Object.fromEntries(r.transacoes.map((t) => [t.id, t]));
+    const executar = async (url, corpoReq, msg) => {
+      try { await API.post(url, corpoReq || {}); if (msg) toast(msg); Modal.fechar?.(); carregarConciliacao(); }
+      catch (err) { toast(err.message, "error"); }
+    };
+    const auto = document.getElementById("conc-auto");
+    if (auto) auto.onclick = async () => {
+      try { const x = await API.post(`${CONC}/extratos/${conc.extratoId}/auto`, {}); toast(`${x.conciliadas} transação(ões) conciliada(s)`); carregarConciliacao(); }
+      catch (err) { toast(err.message, "error"); }
+    };
+    const exc = document.getElementById("conc-excluir");
+    if (exc) exc.onclick = async () => {
+      if (!confirm("Excluir este extrato importado e suas conciliações? Os lançamentos do financeiro não são apagados.")) return;
+      try { await API.del(`${CONC}/extratos/${conc.extratoId}`); conc.extratoId = null; toast("Extrato excluído"); carregarConciliacao(); }
+      catch (err) { toast(err.message, "error"); }
+    };
+    corpo.querySelectorAll("[data-acao]").forEach((b) => b.onclick = () => {
+      const t = porId[b.dataset.id], base = `${CONC}/transacoes/${t.id}`;
+      if (b.dataset.acao === "confirmar") return executar(`${base}/conciliar`, { financeiro_id: Number(b.dataset.fin) }, "Transação conciliada");
+      if (b.dataset.acao === "ignorar") return executar(`${base}/ignorar`, null, "Transação ignorada");
+      if (b.dataset.acao === "desfazer") return executar(`${base}/desfazer`, null, "Conciliação desfeita");
+      if (b.dataset.acao === "escolher") return escolherLancamento(t, base, executar);
+      if (b.dataset.acao === "criar") return criarDoExtrato(t, base, executar);
+    });
+  }
+
+  async function escolherLancamento(t, base, executar) {
+    Modal.abrir("Escolher lançamento", `<div id="conc-cands"><div class="loading"><i class="fa-solid fa-spinner spin"></i></div></div>`,
+      `<button class="btn btn--ghost" onclick="Modal.fechar()">Cancelar</button>`, true);
+    try {
+      const lista = (await API.get(`${base}/candidatos`)).dados || [];
+      document.getElementById("conc-cands").innerHTML = `
+        <p class="muted" style="font-size:.85rem">Transação de ${fmt.data(t.data)}: <b>${esc(t.descricao)}</b>
+          ${t.valor > 0 ? "+" : "−"} ${fmt.moeda(Math.abs(t.valor))}. Mostrando ${t.valor > 0 ? "contas a receber" : "contas a pagar"}
+          baixadas até 15 dias antes ou depois.</p>
+        ${lista.length ? `<div class="table-wrap"><table class="data">
+          <thead><tr><th>Lançamento</th><th>Pago em</th><th class="text-right">Valor pago</th><th></th></tr></thead>
+          <tbody>${lista.map((f) => `<tr>
+            <td>${esc(f.descricao || "-")}${f.nome ? ` <small class="muted">· ${esc(f.nome)}</small>` : ""}</td>
+            <td>${fmt.data(String(f.pago_em).slice(0, 10))} <small class="muted">(${f.dias} dia(s))</small></td>
+            <td class="text-right">${fmt.moeda(f.valor_pago)} ${f.valor_bate ? `<span class="badge badge--success">valor igual</span>` : `<span class="badge badge--warning">valor diferente</span>`}</td>
+            <td class="text-right"><button class="btn btn--sm btn--primary" data-fin="${f.id}">Conciliar</button></td></tr>`).join("")}
+          </tbody></table></div>`
+        : `<div class="empty"><i class="fa-solid fa-inbox"></i>Nenhum lançamento baixado nesse período. Use "Criar lançamento".</div>`}`;
+      document.querySelectorAll("#conc-cands [data-fin]").forEach((b) =>
+        b.onclick = () => executar(`${base}/conciliar`, { financeiro_id: Number(b.dataset.fin) }, "Transação conciliada"));
+    } catch (e) { document.getElementById("conc-cands").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+  }
+
+  function criarDoExtrato(t, base, executar) {
+    const tp = t.valor > 0 ? "receber" : "pagar";
+    Modal.abrir(`Criar lançamento ${tp === "receber" ? "a receber" : "a pagar"} já baixado`, `
+      <div class="form-grid" id="conc-novo">
+        <div class="field col-2"><label>Descrição</label><input name="descricao" value="${esc(t.descricao || "")}"></div>
+        <div class="field"><label>Valor</label><input value="${fmt.moeda(Math.abs(t.valor))}" disabled></div>
+        <div class="field"><label>Data</label><input value="${fmt.data(t.data)}" disabled></div>
+        <div class="field col-2"><label>Categoria (DRE)</label><select name="categoria"><option value="">— sem categoria —</option>
+          ${(CATEGORIAS[tp] || []).map((c) => `<option>${c}</option>`).join("")}</select></div>
+        <div class="field col-2"><small class="muted">Use para movimentos que não estavam no sistema, como tarifas, juros, rendimentos ou pagamentos feitos direto no banco.</small></div>
+      </div>`,
+      `<button class="btn btn--ghost" onclick="Modal.fechar()">Cancelar</button>
+       <button class="btn btn--primary" id="conc-novo-ok"><i class="fa-solid fa-check"></i> Criar e conciliar</button>`);
+    document.getElementById("conc-novo-ok").onclick = () => {
+      const campo = (n) => document.querySelector(`#conc-novo [name="${n}"]`);
+      executar(`${base}/criar`, { descricao: campo("descricao").value.trim(), categoria: campo("categoria").value }, "Lançamento criado e conciliado");
+    };
+  }
+
   async function carregar() {
     if (tipo === "projecao") return carregarProjecao();
+    if (tipo === "conciliacao") return carregarConciliacao();
     const alvo = document.getElementById("fin-tabela");
     alvo.innerHTML = `<div class="loading"><i class="fa-solid fa-spinner spin"></i></div>`;
     try {
