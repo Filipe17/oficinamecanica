@@ -1,109 +1,109 @@
-# Oficina ERP
+# Oficina ERP (DevSystem PRIME)
 
-Sistema de gestão para oficinas mecânicas — backend em **Python/Flask**, frontend em **HTML + CSS + JavaScript puro** (sem frameworks), banco **SQLite** (local) com suporte a **PostgreSQL** (produção).
+Sistema de gestão para oficinas mecânicas — backend em **Python/Flask**, frontend em
+**HTML + CSS + JavaScript puro** (sem frameworks), banco **SQLite** (desenvolvimento) e
+**PostgreSQL** (produção, no Railway).
 
-## Como rodar
+## Como rodar localmente
 
 ```bash
-pip install -r requirements.txt
+python -m venv .venv
+.venv\Scripts\activate          # Windows  (Linux/macOS: source .venv/bin/activate)
+pip install Flask==3.0.3 Werkzeug==3.0.3 sqlparse
 python server.py
 ```
 
-Acesse **http://localhost:5000**
+Acesse **http://localhost:5000** — login de teste: **`admin` / `admin123`**
+(criado automaticamente no primeiro start; troque a senha em produção).
 
-**Login de teste:** `admin@oficina.com` / `admin123`
+> Localmente o banco é SQLite (`database/banco.db`, criado sozinho). O `psycopg2-binary`
+> do `requirements.txt` só é necessário com PostgreSQL; se ele não instalar na sua versão
+> do Python, instale apenas os três pacotes acima.
+
+## Módulos
+
+| Área | O que tem |
+|---|---|
+| **Atendimento** | Clientes (com saldo a favor e pontos de fidelidade), veículos (histórico com KM), agendamentos, lembretes de revisão, NPS, histórico de comunicações, parabéns automático por e-mail |
+| **Oficina** | Ordem de Serviço (lista e Kanban, filtro por mecânico, KM de entrada, checklist, fotos), orçamentos, garantias (alerta de vencimento no Dashboard), OS de retorno |
+| **Estoque** | Produtos e variações, estoque, inventário, sugestão de compras, curva ABC, etiquetas, importação de XML (NF-e de compra e planilha de produtos) |
+| **Financeiro** | Contas a receber/pagar, cobranças, Caixa (formas mistas, saldo do cliente, estorno), PDV, cheques, cartão, fluxo de caixa realizado e **projetado**, **conciliação bancária (OFX)**, DRE |
+| **Comissões** | Por item da OS, liberadas na finalização ou **no recebimento** (configurável) |
+| **Fiscal** | **NFC-e** (cupom das peças) e **NFS-e** (serviços) pelo provedor **BrasilNFe** |
+| **Sistema** | Usuários e permissões por perfil, logs, configurações, backup diário com cópia por e-mail |
+
+Perfis de acesso: administrador · gerente · mecanico · atendente · financeiro · caixa.
 
 ## Estrutura
 
 ```
-Oficina/
-├── server.py            # Ponto de entrada Flask (registra rotas e serve as páginas)
-├── requirements.txt
-├── database/
-│   └── database.py      # Camada de acesso ao banco + criação do schema (init_db)
-├── api/                 # Blueprints REST (rotas → regras → banco)
-│   ├── usuarios.py      # login/logout + CRUD de usuários e permissões
-│   ├── clientes.py  veiculos.py  produtos.py  estoque.py
-│   ├── ordem_servico.py financeiro.py  pdv.py  xml.py  relatorios.py
-├── pages/               # HTML de cada tela (login + páginas autenticadas)
-└── static/
-    ├── css/             # style.css (design system) + CSS por módulo
-    └── js/              # app.js (base), crud.js (genérico) + JS por página
+├── server.py              # Ponto de entrada Flask: segurança da sessão, rotas e páginas
+├── database/database.py   # Acesso ao banco (SQLite/PostgreSQL) + criação e migração do schema
+├── api/                   # Blueprints REST (rotas → regras → banco), um arquivo por módulo
+│   ├── brasilnfe.py       # Cliente da API da BrasilNFe (NFC-e, NF-e, NFS-e, cancelamento)
+│   ├── comissoes.py       # Situação de pagamento da OS e liberação de comissões
+│   ├── conta_cliente.py   # Saldo a favor (conta corrente) do cliente
+│   ├── conciliacao.py     # Importação de extrato OFX e conciliação
+│   ├── fidelidade.py      # Programa de pontos
+│   └── ...                # clientes, ordem_servico, financeiro, caixa, estoque, nfe etc.
+├── pages/                 # HTML de cada tela
+├── static/css, static/js  # Estilos e scripts de cada tela (app.js = base comum)
+├── static/modelos/        # Modelos para download (ex.: planilha XML de produtos)
+├── scripts/sql/           # Scripts SQL de manutenção, rodados à mão (ver LEIA-ME)
+└── melhorias_futuras.md   # Roadmap com o status de cada melhoria
 ```
 
-## Banco de dados
-
-Padrão: SQLite em `database/banco.db` (criado automaticamente no 1º start).
-
-Para PostgreSQL, defina variáveis de ambiente antes de rodar:
-
-```bash
-export DB_ENGINE=postgres
-export DB_HOST=localhost DB_NAME=oficina DB_USER=postgres DB_PASSWORD=senha
-# e descomente psycopg2-binary no requirements.txt
-```
-
-## Perfis de acesso
-
-administrador · gerente · mecanico · atendente · financeiro · caixa
+O schema é criado e atualizado sozinho em toda inicialização (`init_db` +
+`_migrar_colunas`): colunas e tabelas novas entram sem apagar dados.
 
 ---
 
-## Deploy no Railway (com Git)
+## Deploy no Railway
 
-O projeto já vem pronto para o Railway: `Procfile`, `gunicorn`, leitura da porta
-via `$PORT` e detecção automática de PostgreSQL quando existe `DATABASE_URL`.
+O projeto já vem pronto: `Procfile` (gunicorn), porta via `$PORT` e PostgreSQL
+detectado pela `DATABASE_URL`.
 
-### 1. Subir para o Git
+1. **New Project → Deploy from GitHub repo** e escolha o repositório.
+2. **New → Database → Add PostgreSQL** (cria a `DATABASE_URL`). Não use SQLite no
+   Railway: o disco é apagado a cada deploy.
+3. Em **Variables**, defina:
 
-```bash
-git init
-git add .
-git commit -m "ERP Oficina - versão inicial"
-git branch -M main
-git remote add origin https://github.com/SEU_USUARIO/SEU_REPO.git
-git push -u origin main
-```
+| Variável | Obrigatória | Valor |
+|---|---|---|
+| `SECRET_KEY` | **sim** | Texto longo e aleatório (`python -c "import secrets; print(secrets.token_hex(32))"`). Sem ela o sistema gera uma chave temporária e todos precisam entrar de novo a cada deploy. |
+| `BACKUP_DIR` | não | Pasta de um **Volume** do Railway, para os backups do servidor sobreviverem aos deploys. |
+| `SESSION_COOKIE_SECURE` | não | `1` (padrão no Railway) = cookie só por HTTPS. Use `0` apenas se acessar sem HTTPS. |
+| `BRASILNFE_TOKEN` | não | Token da BrasilNFe (alternativa a colar em Configurações). |
+| `RESEND_API_KEY` + `EMAIL_FROM` | para "Esqueci a senha" | Envio do código de recuperação pelo Resend. Alternativa: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`. (A recuperação de senha usa estas variáveis, não o SMTP da tela Configurações.) |
 
-> O `.gitignore` já evita versionar o banco SQLite local, cache e segredos.
+`DATABASE_URL` e `PORT` são fornecidas pelo Railway. Depois do primeiro acesso,
+**troque a senha do `admin`**.
 
-### 2. Criar o projeto no Railway
+## Configuração inicial (tela Configurações)
 
-1. Acesse railway.app → **New Project** → **Deploy from GitHub repo** → escolha o repositório.
-2. O Railway detecta Python pelo `requirements.txt` e usa o `Procfile` para subir.
+- **Dados da empresa** — nome, CNPJ, IE, endereço, regime tributário, logo.
+- **Email (SMTP)** — necessário para parabéns, cobranças e backup por e-mail.
+- **Provedor fiscal — BrasilNFe** — token da empresa e valores fiscais padrão (CSOSN/CST,
+  PIS/COFINS, CFOP). Certificado A1 e CSC ficam no painel da BrasilNFe. Comece com os
+  ambientes de NFC-e e NFS-e em **Homologação**; cada produto precisa de **NCM** e cada
+  serviço do **código LC 116**; informe o **código IBGE** do município na seção NFS-e.
+  Confirme os valores fiscais com o contador.
+- **Backup** — ative o **envio diário por e-mail** e informe quem recebe: é a cópia que
+  fica fora do servidor. Teste com "Enviar backup por e-mail agora".
+- **Modo de Operação** — caixa completo ou sem caixa, comissão na finalização ou no
+  recebimento, programa de fidelidade.
 
-### 3. Adicionar o banco PostgreSQL
+## Segurança
 
-No projeto do Railway: **New** → **Database** → **Add PostgreSQL**.
-Isso cria a variável `DATABASE_URL` automaticamente e o app passa a usá-la
-(não precisa configurar `DB_ENGINE`; ele detecta sozinho).
+- Sessão assinada com `SECRET_KEY`; cookie `HttpOnly` + `SameSite=Lax` (e `Secure` no Railway).
+- Login do sistema e do Caixa bloqueiam por 15 min após 5 erros (usuário + IP) ou 20 (IP).
+- Senhas, tokens e certificados nunca são devolvidos ao navegador (aparecem mascarados).
 
-> **Importante:** em produção use PostgreSQL. O SQLite não serve no Railway
-> porque o disco é efêmero — os dados seriam apagados a cada novo deploy.
+## Backup e restauração
 
-### 4. Definir variáveis de ambiente
-
-Em **Variables**, adicione:
-
-| Variável      | Valor                                  |
-|---------------|----------------------------------------|
-| `SECRET_KEY`  | uma string longa e aleatória           |
-| `FLASK_DEBUG` | `0`                                    |
-
-`DATABASE_URL` e `PORT` são fornecidas pelo próprio Railway.
-
-### 5. Publicar
-
-O Railway faz o deploy e gera uma URL pública. No primeiro start, as tabelas e o
-usuário admin (`admin@oficina.com` / `admin123`) são criados automaticamente.
-
-> **Troque a senha do admin** logo após o primeiro acesso.
-
-### Backup em produção (PostgreSQL)
-
-O botão de backup interno do sistema copia o arquivo do SQLite e por isso só
-funciona em desenvolvimento. Em produção, use os **backups automáticos do
-PostgreSQL do Railway** (aba do banco → Backups), que é a forma recomendada.
-
-> Testado de ponta a ponta contra PostgreSQL real: cadastros, Ordem de Serviço
-> com baixa de estoque, PDV, financeiro, importação de XML e relatórios.
+- Backup automático todo dia às 23h (Brasília), mantendo os últimos 7 no servidor, com
+  envio compactado (`.sql.gz`) por e-mail quando configurado.
+- Restaurar: Configurações → Backup → **Restaurar de arquivo** (aceita `.sql` e `.sql.gz`).
+  Antes de restaurar, o sistema gera um backup de segurança dos dados atuais.
+- Os backups automáticos do PostgreSQL do próprio Railway (aba do banco → Backups) são
+  uma camada extra recomendada.

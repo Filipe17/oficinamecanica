@@ -1,28 +1,18 @@
 """
-nfe.py — Módulo fiscal (NF-e de produtos e NFS-e de serviços).
+nfe.py — Notas fiscais da oficina, emitidas pelo provedor BrasilNFe.
 
-Estratégia:
     - A emissão parte do ORÇAMENTO finalizado (ordens_servico, eh_orcamento=1).
-    - Itens do tipo 'produto'  -> compõem a NF-e  (ICMS, estadual).
-    - Itens do tipo 'servico'  -> compõem a NFS-e (ISS, municipal).
-    - Uma OS pode gerar as duas notas (uma de cada), conforme os itens.
+    - Peças  -> NFC-e (cupom fiscal, modelo 65) ou NF-e (modelo 55): ICMS, estadual.
+    - Serviços -> NFS-e: ISS, municipal.
+    - A comunicação com a BrasilNFe (montagem, envio, consulta e cancelamento)
+      fica em api/brasilnfe.py; aqui ficam as rotas e o registro em
+      'notas_fiscais' (status, número, chave, XML e PDF).
 
-    Este módulo é AGNÓSTICO de gateway: ele monta um "payload" genérico a
-    partir da OS e delega a transmissão a um ADAPTADOR (função enviar_*),
-    que você implementa depois para o gateway escolhido (Focus NFe, PlugNotas,
-    etc.). Enquanto não houver gateway, o adaptador roda em modo simulado.
-
-    Cada nota é registrada na tabela 'notas_fiscais' com seu status.
-
-IMPORTANTE (limite de responsabilidade):
-    A montagem fiscal correta (CFOP, CST/CSOSN conforme o regime, código de
-    serviço municipal, alíquotas) depende do enquadramento da empresa e deve
-    ser confirmada com o contador. Aqui há apenas a ESTRUTURA; os valores
-    fiscais são lidos dos cadastros (produtos: NCM/CFOP/CEST; serviços:
-    codigo_servico/iss_percentual; empresa: regime, IE, CNPJ nas configurações).
+IMPORTANTE: os valores fiscais padrão (CSOSN/CST, PIS/COFINS, CFOP) vêm das
+Configurações e dos cadastros (NCM do produto, código LC 116 do serviço) e
+devem ser confirmados com o contador.
 """
 
-import os
 from flask import Blueprint, request, jsonify, session
 from database.database import query, now, registrar_log
 from api.usuarios import login_obrigatorio, perfil_permitido
@@ -37,24 +27,7 @@ def _modulo_nfe_ativo():
 
 
 # =========================================================================
-# Configuração do gateway (lida do ambiente / configurações)
-# =========================================================================
-def _gateway_cfg():
-    """
-    Credenciais e ambiente do gateway fiscal.
-    Como cada oficina tem sua própria instância (banco/deploy separados),
-    guardamos isso por variável de ambiente OU nas configurações da empresa.
-    """
-    cfg = obter_config()
-    return {
-        "provedor": os.getenv("NFE_PROVEDOR", cfg.get("nfe_provedor", "")),  # ex.: 'focus', 'plugnotas'
-        "token": os.getenv("NFE_TOKEN", cfg.get("nfe_token", "")),
-        "ambiente": os.getenv("NFE_AMBIENTE", cfg.get("nfe_ambiente", "homologacao")),
-    }
-
-
-# =========================================================================
-# Montagem do payload a partir da OS (genérico, independente de gateway)
+# Dados da OS para as telas
 # =========================================================================
 def _dados_os(oid):
     """Carrega a OS + cliente + itens necessários para montar as notas."""
@@ -70,134 +43,6 @@ def _dados_os(oid):
     produtos = [i for i in itens if i.get("tipo") == "produto"]
     servicos = [i for i in itens if i.get("tipo") == "servico"]
     return o, produtos, servicos
-
-
-def _montar_nfe(o, itens_produto):
-    """
-    Monta o payload GENÉRICO de uma NF-e (produtos). Os dados fiscais de cada
-    produto (NCM/CFOP/CEST) vêm do cadastro. CST/CSOSN e demais regras devem
-    ser ajustados conforme o regime — a confirmar com o contador/gateway.
-    """
-    cfg = obter_config()
-    emitente = {
-        "cnpj": cfg.get("empresa_cnpj"),
-        "nome": cfg.get("empresa_nome"),
-        "ie": cfg.get("empresa_inscricao_estadual"),
-        "regime": cfg.get("empresa_regime_tributario"),
-        "endereco": {
-            "logradouro": cfg.get("empresa_endereco"), "numero": cfg.get("empresa_numero"),
-            "bairro": cfg.get("empresa_bairro"), "cidade": cfg.get("empresa_cidade"),
-            "uf": cfg.get("empresa_estado"), "cep": cfg.get("empresa_cep"),
-        },
-    }
-    itens = []
-    for it in itens_produto:
-        prod = query("SELECT ncm, cfop, cest, ean, codigo FROM produtos WHERE id=?",
-                     (it.get("referencia_id"),), fetchone=True) or {}
-        itens.append({
-            "descricao": it.get("descricao"),
-            "quantidade": it.get("quantidade") or 0,
-            "valor_unitario": it.get("valor_unitario") or 0,
-            "ncm": prod.get("ncm"), "cfop": prod.get("cfop"),
-            "cest": prod.get("cest"), "ean": prod.get("ean"),
-            "codigo": prod.get("codigo"),
-        })
-    total = sum((i["quantidade"] * i["valor_unitario"]) for i in itens)
-    return {"emitente": emitente, "destinatario": _destinatario(o),
-            "itens": itens, "valor_total": round(total, 2)}
-
-
-def _montar_nfse(o, itens_servico):
-    """
-    Monta o payload GENÉRICO de uma NFS-e (serviços). Código do serviço e ISS
-    vêm do cadastro de serviços (codigo_servico, iss_percentual).
-    """
-    cfg = obter_config()
-    prestador = {
-        "cnpj": cfg.get("empresa_cnpj"), "nome": cfg.get("empresa_nome"),
-        "im": cfg.get("empresa_inscricao_municipal"),
-        "cidade": cfg.get("empresa_cidade"), "uf": cfg.get("empresa_estado"),
-    }
-    itens = []
-    for it in itens_servico:
-        srv = query("SELECT codigo_servico, iss_percentual FROM servicos WHERE id=?",
-                    (it.get("referencia_id"),), fetchone=True) or {}
-        itens.append({
-            "descricao": it.get("descricao"),
-            "quantidade": it.get("quantidade") or 0,
-            "valor_unitario": it.get("valor_unitario") or 0,
-            "codigo_servico": srv.get("codigo_servico"),
-            "iss_percentual": srv.get("iss_percentual") or 0,
-        })
-    total = sum((i["quantidade"] * i["valor_unitario"]) for i in itens)
-    return {"prestador": prestador, "tomador": _destinatario(o),
-            "servicos": itens, "valor_total": round(total, 2)}
-
-
-def _destinatario(o):
-    return {
-        "nome": o.get("cliente_nome"), "documento": o.get("cliente_doc"),
-        "email": o.get("cliente_email"),
-        "endereco": {
-            "logradouro": o.get("endereco"), "numero": o.get("numero"),
-            "bairro": o.get("bairro"), "cidade": o.get("cidade"),
-            "uf": o.get("estado"), "cep": o.get("cep"),
-        },
-    }
-
-
-# =========================================================================
-# Adaptador de gateway (IMPLEMENTAR ao escolher Focus/PlugNotas/etc.)
-# =========================================================================
-def _transmitir(tipo, payload, ambiente):
-    """
-    Envia o payload ao gateway e retorna um dict padronizado:
-        { "status": "...", "numero": ..., "chave": ..., "protocolo": ...,
-          "ref_externa": ..., "pdf_url": ..., "xml": ..., "mensagem": ... }
-
-    >>> PONTO DE INTEGRAÇÃO <<<
-    Enquanto não houver gateway configurado, roda em modo SIMULADO: não
-    transmite nada e devolve status 'pendente' com uma mensagem explicativa.
-    Ao contratar o gateway, implemente a chamada HTTP real aqui (requests.post
-    para a API do provedor, com o token de _gateway_cfg()).
-    """
-    gw = _gateway_cfg()
-    if not gw["provedor"] or not gw["token"]:
-        return {
-            "status": "pendente",
-            "mensagem": ("Gateway fiscal não configurado. Defina o provedor e o "
-                         "token (variáveis NFE_PROVEDOR/NFE_TOKEN ou nas configurações) "
-                         "para transmitir de verdade."),
-        }
-    # Exemplo de estrutura da integração real (a completar por provedor):
-    #
-    #   import requests
-    #   url = _URL_DO_PROVEDOR[tipo][gw["provedor"]]
-    #   resp = requests.post(url, json=payload,
-    #                        headers={"Authorization": f"Bearer {gw['token']}"})
-    #   data = resp.json()
-    #   return _normalizar_resposta(gw["provedor"], data)
-    #
-    return {"status": "erro",
-            "mensagem": f"Provedor '{gw['provedor']}' ainda não implementado no adaptador."}
-
-
-# =========================================================================
-# Persistência da nota
-# =========================================================================
-def _registrar_nota(oid, tipo, ambiente, payload, resultado):
-    """Grava/atualiza a nota em notas_fiscais com o retorno do gateway."""
-    res = query(
-        "INSERT INTO notas_fiscais (os_id, tipo, ambiente, numero, serie, chave, "
-        "protocolo, status, valor, mensagem, ref_externa, xml, pdf_url, criado_em, atualizado_em) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        (oid, tipo, ambiente, resultado.get("numero"), resultado.get("serie"),
-         resultado.get("chave"), resultado.get("protocolo"),
-         resultado.get("status", "pendente"), payload.get("valor_total", 0),
-         resultado.get("mensagem"), resultado.get("ref_externa"),
-         resultado.get("xml"), resultado.get("pdf_url"), now(), now()),
-        commit=True)
-    return res["_lastid"]
 
 
 # =========================================================================
@@ -313,8 +158,8 @@ def emitir():
     if not _modulo_nfe_ativo():
         return jsonify({"erro": "Módulo Nota Fiscal desabilitado"}), 403
     """
-    Emite a nota de uma OS. Body: { "os_id": N, "tipo": "nfe" | "nfse" }.
-    Monta o payload, transmite via adaptador e registra em notas_fiscais.
+    Emite a nota de uma OS pela BrasilNFe.
+    Body: { "os_id": N, "tipo": "nfce" | "nfe" | "nfse", "cpf_cnpj": opcional }.
     """
     d = request.get_json(force=True)
     oid = d.get("os_id")
@@ -332,44 +177,9 @@ def emitir():
                         "mensagem": res.get("mensagem"),
                         "pdf_url": f"/api/notas/{nid}/pdf" if res.get("pdf_base64") else None})
 
-    if tipo == "nfce":
-        return jsonify({"ok": False, "status": "nao_configurado",
-                        "mensagem": "Para emitir NFC-e, escolha a BrasilNFe em Configurações → Provedor fiscal"}), 400
-    if tipo not in ("nfe", "nfse"):
-        return jsonify({"erro": "Tipo deve ser 'nfe' ou 'nfse'"}), 400
-
-    o, produtos, servicos = _dados_os(oid)
-    if not o:
-        return jsonify({"erro": "OS não encontrada"}), 404
-
-    if tipo == "nfe":
-        if not produtos:
-            return jsonify({"erro": "Esta OS não tem produtos para NF-e"}), 400
-        payload = _montar_nfe(o, produtos)
-    else:
-        if not servicos:
-            return jsonify({"erro": "Esta OS não tem serviços para NFS-e"}), 400
-        payload = _montar_nfse(o, servicos)
-
-    ambiente = _gateway_cfg()["ambiente"]
-
-    # Sem gateway configurado, não registra nada (evita notas "pendentes" fantasma).
-    gw = _gateway_cfg()
-    if not gw["provedor"] or not gw["token"]:
-        return jsonify({
-            "ok": False, "status": "nao_configurado",
-            "mensagem": "Gateway fiscal não configurado. Preencha o provedor e o token "
-                        "em Configurações antes de emitir."
-        }), 400
-
-    resultado = _transmitir(tipo, payload, ambiente)
-    nota_id = _registrar_nota(oid, tipo, ambiente, payload, resultado)
-
-    registrar_log(session["user_id"], f"emitir_{tipo}",
-                  f"OS {o.get('numero')} -> status {resultado.get('status')}")
-    return jsonify({"ok": resultado.get("status") not in ("erro",),
-                    "nota_id": nota_id, "status": resultado.get("status"),
-                    "mensagem": resultado.get("mensagem")})
+    return jsonify({"ok": False, "status": "nao_configurado",
+                    "mensagem": "Para emitir notas, escolha a BrasilNFe e cole o token em "
+                                "Configurações → Provedor fiscal"}), 400
 
 
 @nfe_bp.route("/api/notas/<int:nid>", methods=["GET"])
@@ -464,14 +274,15 @@ def exportar_lista():
     fim = request.args.get("fim", "").strip()
     tipo = request.args.get("tipo", "").strip()
 
-    where = ["status='autorizada'"]
+    # Prefixo "n." obrigatório: ordens_servico também tem status e criado_em
+    where = ["n.status='autorizada'"]
     params = []
     if inicio:
-        where.append("substr(criado_em,1,10) >= ?"); params.append(inicio)
+        where.append("substr(n.criado_em,1,10) >= ?"); params.append(inicio)
     if fim:
-        where.append("substr(criado_em,1,10) <= ?"); params.append(fim)
+        where.append("substr(n.criado_em,1,10) <= ?"); params.append(fim)
     if tipo in ("nfe", "nfse", "nfce"):
-        where.append("tipo = ?"); params.append(tipo)
+        where.append("n.tipo = ?"); params.append(tipo)
 
     notas = query(
         f"SELECT n.id, n.os_id, n.tipo, n.numero, n.chave, n.valor, n.criado_em, "
