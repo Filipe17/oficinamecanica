@@ -6,7 +6,7 @@ além dos endpoints de relatórios que o front pode exportar (CSV é gerado aqui
 PDF/Excel podem ser gerados no front a partir do JSON).
 """
 
-from datetime import date
+from datetime import date, timedelta
 from flask import Blueprint, jsonify, request, Response, session
 from database.database import query
 from api.usuarios import login_obrigatorio
@@ -22,80 +22,162 @@ def _um(sql, params=()):
     return list(r.values())[0] or 0
 
 
+def _meses(qtd):
+    """Lista dos últimos `qtd` meses no formato YYYY-MM, do mais antigo ao atual."""
+    hoje = date.today()
+    a, m = hoje.year, hoje.month
+    saida = []
+    for _ in range(qtd):
+        saida.append(f"{a:04d}-{m:02d}")
+        m -= 1
+        if m == 0:
+            a, m = a - 1, 12
+    return saida[::-1]
+
+
+def _por_mes(sql, params=()):
+    """Executa um SELECT mes, total ... e devolve {mes: total}."""
+    return {r["mes"]: float(r["total"] or 0) for r in query(sql, params) if r.get("mes")}
+
+
 @relatorios_bp.route("/api/dashboard", methods=["GET"])
 @login_obrigatorio
 def dashboard():
-    """Todos os cards do dashboard em uma única resposta (menos requisições)."""
-    mes = date.today().strftime("%Y-%m")           # ex.: 2026-07
-    hoje = date.today().isoformat()
+    """
+    Tudo o que o Dashboard mostra, numa única resposta:
+      - agendamentos do mês e clientes por sexo;
+      - indicadores financeiros e da oficina;
+      - listas de atenção (cobranças em atraso, estoque crítico);
+      - séries dos gráficos (6 meses) e próximos agendamentos.
+    Receita = contas a receber pagas no financeiro (inclui OS e orçamentos)
+    + vendas do PDV, que não passam pelo financeiro.
+    """
+    from api.financeiro import _marcar_atrasados
+    _marcar_atrasados()
 
-    cards = {
+    hoje = date.today()
+    hoje_iso = hoje.isoformat()
+    semana_fim = (hoje + timedelta(days=6)).isoformat()
+    meses = _meses(6)
+    mes = meses[-1]
+    ini_6m = meses[0]
+
+    # ---- Séries mensais (6 meses) ----
+    recebido = _por_mes(
+        "SELECT substr(pago_em,1,7) AS mes, SUM(valor_pago) AS total FROM financeiro "
+        "WHERE tipo='receber' AND status IN ('pago','parcial') AND substr(pago_em,1,7)>=? "
+        "GROUP BY substr(pago_em,1,7)", (ini_6m,))
+    pago = _por_mes(
+        "SELECT substr(pago_em,1,7) AS mes, SUM(valor_pago) AS total FROM financeiro "
+        "WHERE tipo='pagar' AND status IN ('pago','parcial') AND substr(pago_em,1,7)>=? "
+        "GROUP BY substr(pago_em,1,7)", (ini_6m,))
+    pdv = _por_mes(
+        "SELECT substr(criado_em,1,7) AS mes, SUM(total) AS total FROM vendas "
+        "WHERE substr(criado_em,1,7)>=? GROUP BY substr(criado_em,1,7)", (ini_6m,))
+    os_fat = _por_mes(
+        "SELECT substr(COALESCE(pago_em, data, criado_em),1,7) AS mes, SUM(total) AS total "
+        "FROM ordens_servico WHERE status='finalizada' "
+        "AND substr(COALESCE(pago_em, data, criado_em),1,7)>=? "
+        "GROUP BY substr(COALESCE(pago_em, data, criado_em),1,7)", (ini_6m,))
+
+    entradas = [round(recebido.get(m, 0) + pdv.get(m, 0), 2) for m in meses]
+    saidas = [round(pago.get(m, 0), 2) for m in meses]
+    faturamento = [round(os_fat.get(m, 0) + pdv.get(m, 0), 2) for m in meses]
+
+    receita, receita_ant = entradas[-1], entradas[-2]
+    despesa = saidas[-1]
+
+    # ---- Financeiro e oficina ----
+    receber = query(
+        "SELECT COUNT(*) AS qtd, COALESCE(SUM(valor - COALESCE(valor_pago,0)),0) AS total "
+        "FROM financeiro WHERE tipo='receber' AND status IN ('aberto','parcial','atrasado')",
+        fetchone=True) or {}
+    atraso = query(
+        "SELECT COUNT(*) AS qtd, COALESCE(SUM(valor - COALESCE(valor_pago,0)),0) AS total "
+        "FROM financeiro WHERE tipo='receber' AND status='atrasado'", fetchone=True) or {}
+
+    financeiro = {
+        "receita_mes": receita,
+        "receita_mes_anterior": receita_ant,
+        "lucro_mes": round(receita - despesa, 2),
+        "a_receber": round(float(receber.get("total") or 0), 2),
+        "a_receber_qtd": int(receber.get("qtd") or 0),
+        "atraso_total": round(float(atraso.get("total") or 0), 2),
+        "atraso_qtd": int(atraso.get("qtd") or 0),
         "os_abertas": _um("SELECT COUNT(*) FROM ordens_servico "
                           "WHERE eh_orcamento=0 AND status NOT IN ('finalizada','cancelada')"),
-        "os_finalizadas": _um("SELECT COUNT(*) FROM ordens_servico "
-                             "WHERE status='finalizada'"),
-        "veiculos_manutencao": _um("SELECT COUNT(DISTINCT veiculo_id) FROM ordens_servico "
-                                  "WHERE status IN ('em_execucao','aguardando_pecas')"),
-        "orcamentos_pendentes": _um("SELECT COUNT(*) FROM ordens_servico WHERE eh_orcamento=1"),
-        "clientes": _um("SELECT COUNT(*) FROM clientes"),
-        "veiculos": _um("SELECT COUNT(*) FROM veiculos"),
-        "produtos": _um("SELECT COUNT(*) FROM produtos"),
-        "servicos_realizados": _um("SELECT COUNT(*) FROM os_itens WHERE tipo='servico'"),
-        "receita_mes": _um("SELECT COALESCE(SUM(valor_pago),0) FROM financeiro "
-                          "WHERE tipo='receber' AND status='pago' AND substr(pago_em,1,7)=?", (mes,)),
-        "despesa_mes": _um("SELECT COALESCE(SUM(valor_pago),0) FROM financeiro "
-                          "WHERE tipo='pagar' AND status='pago' AND substr(pago_em,1,7)=?", (mes,)),
-        "contas_receber": _um("SELECT COALESCE(SUM(valor),0) FROM financeiro "
-                             "WHERE tipo='receber' AND status IN ('aberto','atrasado')"),
-        "contas_pagar": _um("SELECT COALESCE(SUM(valor),0) FROM financeiro "
-                           "WHERE tipo='pagar' AND status IN ('aberto','atrasado')"),
-        "cobrancas_atraso": _um("SELECT COUNT(*) FROM financeiro "
-                               "WHERE tipo='receber' AND status='atrasado'"),
-        "itens_estoque": _um("SELECT COUNT(*) FROM produtos WHERE estoque_atual>0"),
-        "itens_criticos": _um("SELECT COUNT(*) FROM produtos "
-                             "WHERE estoque_minimo>0 AND estoque_atual<=estoque_minimo"),
-        "pdv_dia": _um("SELECT COALESCE(SUM(total),0) FROM vendas "
-                      "WHERE substr(criado_em,1,10)=?", (hoje,)),
+        "os_aguardando_pecas": _um("SELECT COUNT(*) FROM ordens_servico "
+                                   "WHERE eh_orcamento=0 AND status='aguardando_pecas'"),
     }
-    cards["lucro_mes"] = (cards["receita_mes"] or 0) - (cards["despesa_mes"] or 0)
-    return jsonify({"cards": cards})
 
+    # ---- Agendamentos do mês ----
+    ag = query(
+        "SELECT COUNT(*) AS total, COUNT(DISTINCT cliente_id) AS clientes, "
+        "SUM(CASE WHEN status='compareceu' THEN 1 ELSE 0 END) AS vieram, "
+        "SUM(CASE WHEN status='faltou' THEN 1 ELSE 0 END) AS faltaram "
+        "FROM agendamentos WHERE substr(data,1,7)=? AND status<>'cancelado'",
+        (mes,), fetchone=True) or {}
+    agendamentos = {
+        "mes": int(ag.get("total") or 0),
+        "clientes": int(ag.get("clientes") or 0),
+        "vieram": int(ag.get("vieram") or 0),
+        "faltaram": int(ag.get("faltaram") or 0),
+        "semana": _um("SELECT COUNT(*) FROM agendamentos WHERE data>=? AND data<=? "
+                      "AND status IN ('agendado','confirmado')", (hoje_iso, semana_fim)),
+    }
 
-@relatorios_bp.route("/api/dashboard/graficos", methods=["GET"])
-@login_obrigatorio
-def graficos():
-    """Séries para os gráficos do dashboard."""
-    # Ordens por status
+    # ---- Clientes por sexo ----
+    sx = query(
+        "SELECT SUM(CASE WHEN sexo='F' THEN 1 ELSE 0 END) AS f, "
+        "SUM(CASE WHEN sexo='M' THEN 1 ELSE 0 END) AS m, COUNT(*) AS total FROM clientes",
+        fetchone=True) or {}
+    sexo = {"feminino": int(sx.get("f") or 0), "masculino": int(sx.get("m") or 0),
+            "total": int(sx.get("total") or 0)}
+
+    # ---- Listas de atenção ----
+    atrasados = query(
+        "SELECT f.id, COALESCE(c.nome, f.descricao) AS nome, f.vencimento, "
+        "(f.valor - COALESCE(f.valor_pago,0)) AS falta FROM financeiro f "
+        "LEFT JOIN clientes c ON c.id=f.cliente_id "
+        "WHERE f.tipo='receber' AND f.status='atrasado' ORDER BY f.vencimento LIMIT 5")
+    criticos = query(
+        "SELECT id, nome, estoque_atual, estoque_minimo FROM produtos "
+        "WHERE estoque_minimo>0 AND estoque_atual<=estoque_minimo "
+        "ORDER BY estoque_atual, nome LIMIT 5")
+
+    # ---- Gráficos de barras ----
     os_status = query(
         "SELECT status, COUNT(*) AS total FROM ordens_servico "
-        "WHERE eh_orcamento=0 GROUP BY status")
-
-    # Serviços mais vendidos
+        "WHERE eh_orcamento=0 AND status<>'cancelada' GROUP BY status ORDER BY COUNT(*) DESC")
     servicos_top = query(
-        "SELECT descricao, COUNT(*) AS qtd, SUM(subtotal) AS valor "
-        "FROM os_itens WHERE tipo='servico' GROUP BY descricao "
-        "ORDER BY qtd DESC LIMIT 8")
+        "SELECT i.descricao, COUNT(*) AS qtd FROM os_itens i "
+        "JOIN ordens_servico o ON o.id=i.os_id "
+        "WHERE i.tipo='servico' AND o.status<>'cancelada' "
+        "GROUP BY i.descricao ORDER BY COUNT(*) DESC LIMIT 6")
 
-    # Produtos mais vendidos (PDV + OS)
-    produtos_top = query(
-        "SELECT descricao, SUM(quantidade) AS qtd FROM venda_itens "
-        "GROUP BY descricao ORDER BY qtd DESC LIMIT 8")
-
-    # Faturamento por mês (vendas + recebimentos)
-    faturamento = query(
-        "SELECT substr(criado_em,1,7) AS mes, SUM(total) AS total "
-        "FROM vendas GROUP BY mes ORDER BY mes LIMIT 12")
-
-    # Entrada x saída de estoque
-    estoque_mov = query(
-        "SELECT tipo, COUNT(*) AS total FROM estoque_mov GROUP BY tipo")
+    # ---- Próximos agendamentos ----
+    proximos = query(
+        "SELECT a.id, a.data, a.hora, a.status, a.descricao, c.nome AS cliente, c.sexo, "
+        "v.modelo AS veiculo_modelo, v.placa AS veiculo_placa, s.descricao AS servico "
+        "FROM agendamentos a "
+        "LEFT JOIN clientes c ON c.id=a.cliente_id "
+        "LEFT JOIN veiculos v ON v.id=a.veiculo_id "
+        "LEFT JOIN servicos s ON s.id=a.servico_id "
+        "WHERE a.data>=? AND a.status IN ('agendado','confirmado') "
+        "ORDER BY a.data, a.hora LIMIT 10", (hoje_iso,))
 
     return jsonify({
+        "agendamentos": agendamentos,
+        "sexo": sexo,
+        "financeiro": financeiro,
+        "atrasados": atrasados,
+        "criticos": criticos,
+        "meses": meses,
+        "fluxo": {"entradas": entradas, "saidas": saidas},
+        "faturamento": faturamento,
         "os_status": os_status,
         "servicos_top": servicos_top,
-        "produtos_top": produtos_top,
-        "faturamento": faturamento,
-        "estoque_mov": estoque_mov,
+        "proximos": proximos,
     })
 
 

@@ -4,6 +4,9 @@ __pycache__/
 *.egg-info/
 .venv/
 venv/
+# Ferramentas e saída dos vídeos de demonstração (gerados localmente)
+.venv-videos/
+videos/
 env/
 
 # Banco de dados local (SQLite) — NÃO versionar

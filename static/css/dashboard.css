@@ -1,13 +1,126 @@
-/* dashboard.css — grade de gráficos do painel */
-.dash-charts {
-  display: grid; gap: 16px; margin-top: 20px;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+/* dashboard.css — painel principal (agendamentos, KPIs, atenção, gráficos, tabela) */
+.dash-titulo { font-size: 14px; font-weight: 600; color: var(--text); margin: 22px 0 10px; }
+.page-head + .dash-titulo { margin-top: 4px; }
+
+/* ---- Cartões base ---- */
+.dash-card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 14px 16px; min-width: 0;
 }
-.dash-charts .card__body { min-height: 220px; }
-/* O fluxo de caixa ocupa a linha inteira quando houver espaço */
-.dash-charts .card:first-child { grid-column: 1 / -1; }
-.stat--skel {
-  height: 78px; background: linear-gradient(90deg, var(--surface) 25%, var(--bg) 37%, var(--surface) 63%);
-  background-size: 400% 100%; animation: skel 1.4s ease infinite; border-left: 0;
+.dash-card__head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 13px; font-weight: 600; margin-bottom: 8px; color: var(--text);
 }
-@keyframes skel { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
+.dash-card__head i { color: var(--muted); margin-right: 4px; }
+.dash-link { font-size: 12px; font-weight: 500; color: var(--primary); text-decoration: none; }
+.dash-link:hover { text-decoration: underline; }
+
+/* ---- KPI ---- */
+.dash-kpi {
+  display: flex; flex-direction: column; gap: 2px; min-width: 0;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 14px 16px; color: var(--text); text-decoration: none;
+  transition: border-color .15s;
+}
+a.dash-kpi:hover { border-color: var(--primary); }
+.dash-kpi__rot { font-size: 12px; color: var(--muted); font-weight: 500; }
+.dash-kpi__rot i { margin-right: 3px; }
+.dash-kpi__val { font-size: 24px; font-weight: 700; letter-spacing: -.02em; line-height: 1.2;
+  font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dash-kpi__sub { font-size: 12px; color: var(--muted); }
+.dash-kpi--hero .dash-kpi__val { font-size: 30px; }
+.dash-up { color: var(--success); font-weight: 500; }
+.dash-down { color: var(--danger); font-weight: 500; }
+.dash-kpi--alerta { background: var(--danger-soft); border-color: var(--danger); }
+.dash-kpi--alerta .dash-kpi__rot, .dash-kpi--alerta .dash-kpi__val, .dash-kpi--alerta .dash-kpi__sub { color: var(--danger); }
+
+/* ---- 1. Agendamentos e clientes ---- */
+.dash-ag { display: grid; gap: 12px; grid-template-columns: minmax(0,1fr) minmax(0,1fr) minmax(0,2fr); }
+.dash-ag__col { display: grid; gap: 12px; }
+.dash-meter { height: 8px; border-radius: 4px; background: var(--surface-2); border: 1px solid var(--border);
+  margin-top: auto; overflow: hidden; }
+.dash-meter > div { height: 100%; background: var(--primary); border-radius: 4px; }
+.dash-ag > .dash-kpi { gap: 4px; }
+.dash-ag > .dash-kpi .dash-meter { margin-top: 14px; }
+
+.dash-sexo { text-align: center; display: flex; flex-direction: column; }
+.dash-sexo__head { justify-content: center; }
+.dash-sexo__grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; flex: 1; align-items: center; }
+.dash-sexo__av {
+  width: 58px; height: 58px; border-radius: 50%; margin: 0 auto;
+  display: flex; align-items: center; justify-content: center; font-size: 28px;
+}
+.dash-sexo__pct { font-size: 38px; font-weight: 600; line-height: 1.1; margin: 6px 0 4px; font-variant-numeric: tabular-nums; }
+.dash-sexo__pill { display: inline-block; font-size: 12px; font-weight: 600; padding: 3px 14px; border-radius: 999px; color: #fff; }
+.dash-sexo--f .dash-sexo__av { background: #f1e6fd; color: #8b3fd9; }
+.dash-sexo--f .dash-sexo__pct { color: #a855f7; }
+.dash-sexo--f .dash-sexo__pill { background: #9b4de8; }
+.dash-sexo--m .dash-sexo__av { background: #dbeafe; color: #1d6fd1; }
+.dash-sexo--m .dash-sexo__pct { color: #2f8fe0; }
+.dash-sexo--m .dash-sexo__pill { background: #2280d6; }
+.dash-sexo__rodape { font-size: 12px; color: var(--muted); margin: 10px 0 0; }
+[data-theme="dark"] .dash-sexo--f .dash-sexo__av { background: #2e1d45; color: #c99bff; }
+[data-theme="dark"] .dash-sexo--f .dash-sexo__pct { color: #c08cff; }
+[data-theme="dark"] .dash-sexo--m .dash-sexo__av { background: #142a47; color: #7ab8ff; }
+[data-theme="dark"] .dash-sexo--m .dash-sexo__pct { color: #6cb0ff; }
+
+/* ---- 2. Financeiro e oficina ---- */
+.dash-kpis { display: grid; gap: 12px; grid-template-columns: 1.4fr repeat(4, minmax(0,1fr)); }
+
+/* ---- 3. Precisa de atenção ---- */
+.dash-atencao { display: grid; gap: 12px; grid-template-columns: repeat(4, minmax(0,1fr)); }
+.dash-linha { display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  font-size: 13px; padding: 6px 0; border-top: 1px solid var(--border); }
+.dash-linha__nome { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-linha__dir { color: var(--muted); white-space: nowrap; display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.dash-linha__dir small { font-size: 11px; opacity: .85; }
+.dash-urgente { color: var(--danger); font-weight: 600; }
+.dash-zap { color: #25a35a; font-size: 15px; line-height: 1; }
+.dash-vazio { font-size: 13px; color: var(--muted); margin: 6px 0 0; }
+
+/* ---- 4. Gráficos ---- */
+.dash-graficos { display: grid; gap: 12px; margin-top: 22px; grid-template-columns: repeat(2, minmax(0,1fr)); }
+.dash-canvas { position: relative; height: 220px; }
+.dash-legenda { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 400; color: var(--muted); }
+.dash-sq { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 2px 0 8px; }
+.dash-sq--p { background: var(--primary); }
+.dash-sq--a { background: var(--accent); }
+.dash-sem-dados { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 8px; color: var(--muted); font-size: 13px; }
+.dash-sem-dados i { font-size: 26px; opacity: .5; }
+
+/* ---- 5. Tabela ---- */
+.dash-tabela { margin-top: 22px; }
+.dash-tab { width: 100%; border-collapse: collapse; font-size: 13px; }
+.dash-tab th { text-align: left; font-weight: 600; font-size: 12px; color: var(--muted); padding: 8px 10px;
+  border-bottom: 1px solid var(--border); white-space: nowrap; }
+.dash-tab td { padding: 8px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.dash-tab tbody tr:last-child td { border-bottom: 0; }
+.dash-pill { font-size: 11px; font-weight: 600; padding: 2px 10px; border-radius: 999px; }
+.dash-pill--ok { background: var(--success-soft); color: var(--success); }
+.dash-pill--neutro { background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); }
+
+/* ---- Esqueleto de carregamento ---- */
+.dash-skel {
+  height: 86px; border-radius: var(--radius);
+  background: linear-gradient(90deg, var(--surface) 25%, var(--bg) 37%, var(--surface) 63%);
+  background-size: 400% 100%; animation: dash-skel 1.4s ease infinite;
+}
+.dash-skel--alto { height: 150px; }
+@keyframes dash-skel { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
+
+/* ---- Telas menores ---- */
+@media (max-width: 1200px) {
+  .dash-kpis { grid-template-columns: repeat(3, minmax(0,1fr)); }
+  .dash-kpi--hero { grid-column: span 3; }
+  .dash-atencao { grid-template-columns: repeat(2, minmax(0,1fr)); }
+}
+@media (max-width: 900px) {
+  .dash-ag { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+  .dash-sexo { grid-column: 1 / -1; }
+  .dash-graficos { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-width: 600px) {
+  .dash-ag, .dash-kpis, .dash-atencao { grid-template-columns: minmax(0,1fr); }
+  .dash-kpi--hero, .dash-sexo { grid-column: auto; }
+}

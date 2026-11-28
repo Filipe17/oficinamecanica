@@ -727,6 +727,7 @@ def _migrar_colunas():
     _garantir_coluna("produtos", "etiqueta_impressa_em", "TEXT")  # data/hora da última impressão de etiqueta
     _garantir_coluna("produtos", "foto", "TEXT")  # base64 da foto do produto
     _garantir_coluna("clientes", "data_nascimento", "TEXT")
+    _garantir_coluna("clientes", "sexo", "TEXT")   # F, M ou vazio (não informado)
     # OS de retorno por garantia
     _garantir_coluna("ordens_servico", "os_origem_id", "INTEGER")
     _garantir_coluna("ordens_servico", "garantia_id", "INTEGER")

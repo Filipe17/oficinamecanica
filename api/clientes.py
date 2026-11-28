@@ -96,6 +96,12 @@ def detalhe(cid):
     return jsonify(cliente)
 
 
+def _sexo(d):
+    """Normaliza o sexo do cliente: F, M ou None (não informado)."""
+    v = (d.get("sexo") or "").strip().upper()[:1]
+    return v if v in ("F", "M") else None
+
+
 @clientes_bp.route("/api/clientes", methods=["POST"])
 @login_obrigatorio
 def criar():
@@ -104,12 +110,12 @@ def criar():
         return jsonify({"erro": "Nome é obrigatório"}), 400
     res = query(
         "INSERT INTO clientes (tipo, cpf_cnpj, nome, telefone, whatsapp, email, "
-        "cep, endereco, numero, bairro, cidade, estado, observacoes, limite_credito, data_nascimento, criado_em) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "cep, endereco, numero, bairro, cidade, estado, observacoes, limite_credito, data_nascimento, sexo, criado_em) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (d.get("tipo", "PF"), d.get("cpf_cnpj"), d.get("nome"), d.get("telefone"),
          d.get("whatsapp"), d.get("email"), d.get("cep"), d.get("endereco"),
          d.get("numero"), d.get("bairro"), d.get("cidade"), d.get("estado"),
-         d.get("observacoes"), float(d.get("limite_credito") or 0), d.get("data_nascimento") or None, now()),
+         d.get("observacoes"), float(d.get("limite_credito") or 0), d.get("data_nascimento") or None, _sexo(d), now()),
         commit=True,
     )
     registrar_log(session["user_id"], "criar_cliente", d.get("nome"))
@@ -123,11 +129,11 @@ def editar(cid):
     query(
         "UPDATE clientes SET tipo=?, cpf_cnpj=?, nome=?, telefone=?, whatsapp=?, "
         "email=?, cep=?, endereco=?, numero=?, bairro=?, cidade=?, estado=?, "
-        "observacoes=?, limite_credito=?, data_nascimento=? WHERE id=?",
+        "observacoes=?, limite_credito=?, data_nascimento=?, sexo=? WHERE id=?",
         (d.get("tipo", "PF"), d.get("cpf_cnpj"), d.get("nome"), d.get("telefone"),
          d.get("whatsapp"), d.get("email"), d.get("cep"), d.get("endereco"),
          d.get("numero"), d.get("bairro"), d.get("cidade"), d.get("estado"),
-         d.get("observacoes"), float(d.get("limite_credito") or 0), d.get("data_nascimento") or None, cid),
+         d.get("observacoes"), float(d.get("limite_credito") or 0), d.get("data_nascimento") or None, _sexo(d), cid),
         commit=True,
     )
     registrar_log(session["user_id"], "editar_cliente", str(cid))
