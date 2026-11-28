@@ -22,6 +22,9 @@ CHAVES = ["empresa_nome", "empresa_cnpj", "empresa_telefone", "empresa_cep",
           "empresa_regime_tributario", "empresa_inscricao_estadual",
           "empresa_inscricao_municipal", "nfe_provedor", "nfe_ambiente", "nfe_token",
           "modo_financeiro", "modulo_nfe", "nfce_serie", "nfce_numero_inicial", "nfce_csc", "nfce_csc_id", "nfce_ativo", "nfce_ambiente", "nfce_certificado_pfx",
+          # Provedor fiscal (BrasilNFe faz assinatura/transmissão de NFC-e, NF-e e NFS-e)
+          "fiscal_provedor", "brasilnfe_token", "fiscal_csosn_padrao", "fiscal_pis_cofins_cst",
+          "fiscal_origem_padrao", "fiscal_cfop_padrao",
           # NFS-e (nota de serviço municipal)
           "nfse_ativo", "nfse_provedor", "nfse_token", "nfse_ambiente",
           "nfse_codigo_municipio", "nfse_codigo_tributacao", "nfse_iss_retido",
@@ -47,7 +50,7 @@ CHAVES = ["empresa_nome", "empresa_cnpj", "empresa_telefone", "empresa_cep",
 # (a tela sabe que está "configurado") e o POST ignora a máscara (mantém o atual).
 SEGREDOS = {"smtp_senha", "nfe_token", "nfse_token", "boleto_token",
             "boleto_banco_credenciais", "nfe_certificado_pfx", "nfce_certificado_pfx",
-            "nfe_certificado_senha", "nfce_csc"}
+            "nfe_certificado_senha", "nfce_csc", "brasilnfe_token"}
 MASCARA = "••••••••"
 
 # Limite da logo em base64 (~400 KB de imagem) para não inchar o banco/respostas.

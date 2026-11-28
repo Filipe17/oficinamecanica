@@ -17,12 +17,20 @@
     erro: { tom: "danger", txt: "Erro" },
   };
 
+  const brasilnfe = Layout.config?.fiscal_provedor === "brasilnfe";
+  const podeCancelar = ["administrador", "gerente"].includes(Layout.usuario?.perfil);
+  const ROTULO = { nfce: "NFC-e", nfe: "NF-e", nfse: "NFS-e" };
+  const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (ch) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
+
   const hojeISO = () => new Date().toISOString().slice(0, 10);
   const primeiroDiaMes = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`; };
 
   Layout.set(`
     <div class="page-head">
-      <div><h1>Notas Fiscais</h1><p>Emita NF-e (peças) e NFS-e (serviços) a partir das OS finalizadas</p></div>
+      <div><h1>Notas Fiscais</h1><p>${brasilnfe
+        ? "Emita NFC-e (cupom fiscal das peças) e NFS-e (serviços) pela BrasilNFe a partir dos orçamentos finalizados"
+        : "Emita NF-e (peças) e NFS-e (serviços) a partir das OS finalizadas"}</p></div>
     </div>
 
     <div class="card" style="margin-bottom:16px"><div class="card__body">
@@ -32,7 +40,7 @@
         <div><label style="display:block;font-size:12px;color:var(--muted)">Até</label>
           <input type="date" id="nf-exp-fim" value="${hojeISO()}"></div>
         <div><label style="display:block;font-size:12px;color:var(--muted)">Tipo</label>
-          <select id="nf-exp-tipo"><option value="">Todas</option><option value="nfe">NF-e</option><option value="nfse">NFS-e</option></select></div>
+          <select id="nf-exp-tipo"><option value="">Todas</option><option value="nfce">NFC-e</option><option value="nfe">NF-e</option><option value="nfse">NFS-e</option></select></div>
         <button class="btn btn--ghost btn--sm" id="nf-exp-baixar"><i class="fa-solid fa-file-zipper"></i> Baixar XMLs (zip)</button>
         <span id="nf-exp-info" class="text-muted" style="font-size:12px"></span>
       </div>
@@ -69,9 +77,15 @@
 
   function badge(nota) {
     const s = STATUS[nota.status] || { tom: "muted", txt: nota.status };
-    const label = (nota.tipo === "nfe" ? "NF-e" : "NFS-e");
-    const pdf = nota.pdf_url ? ` <a href="${nota.pdf_url}" target="_blank" title="Abrir PDF"><i class="fa-solid fa-file-pdf"></i></a>` : "";
-    return `<span class="badge badge--${s.tom}" title="${nota.mensagem || ""}">${label}: ${s.txt}${nota.numero ? " nº " + nota.numero : ""}</span>${pdf}`;
+    const label = ROTULO[nota.tipo] || nota.tipo;
+    const pdf = nota.pdf_url ? ` <a href="${esc(nota.pdf_url)}" target="_blank" title="Abrir PDF"><i class="fa-solid fa-file-pdf"></i></a>` : "";
+    const consultar = brasilnfe && !soLeitura && nota.tipo === "nfse" && nota.status === "processando"
+      ? ` <button class="icon-btn btn--sm" title="Consultar na prefeitura" onclick="window.__nf.consultar(${nota.id})"><i class="fa-solid fa-rotate"></i></button>` : "";
+    const cancelar = brasilnfe && podeCancelar && nota.status === "autorizada"
+      ? ` <button class="icon-btn btn--sm" title="Cancelar nota" onclick="window.__nf.cancelar(${nota.id}, '${label}')"><i class="fa-solid fa-ban"></i></button>` : "";
+    const msg = nota.status !== "autorizada" && nota.mensagem
+      ? `<div style="font-size:.72rem;color:var(--text-muted);max-width:320px">${esc(nota.mensagem)}</div>` : "";
+    return `<span class="badge badge--${s.tom}" title="${esc(nota.mensagem || "")}">${label}: ${s.txt}${nota.numero ? " nº " + esc(nota.numero) : ""}</span>${pdf}${consultar}${cancelar}${msg}`;
   }
 
   async function carregar() {
@@ -88,11 +102,14 @@
         <thead><tr><th>Orçamento</th><th>Cliente</th><th>Data</th><th>Total</th><th>Notas</th><th></th></tr></thead>
         <tbody>${lista.map((o) => {
           const notas = o.notas || [];
-          const temNfe = notas.some((n) => n.tipo === "nfe" && n.status === "autorizada");
-          const temNfse = notas.some((n) => n.tipo === "nfse" && n.status === "autorizada");
+          const valida = (n) => ["autorizada", "processando"].includes(n.status);
+          const temNfe = notas.some((n) => ["nfe", "nfce"].includes(n.tipo) && valida(n));
+          const temNfse = notas.some((n) => n.tipo === "nfse" && valida(n));
           const notasHtml = notas.length ? notas.map(badge).join(" ") : `<small class="text-muted">—</small>`;
           const numero = (o.numero || String(o.id)).replace(/^[A-Z]+-/, "");
           const acoes = soLeitura ? "" : `
+            ${brasilnfe ? `<button class="btn btn--ghost btn--sm" onclick="window.__nf.emitir(${o.id}, 'nfce')" ${temNfe ? "disabled" : ""}
+              title="Cupom fiscal das peças"><i class="fa-solid fa-receipt"></i> NFC-e</button>` : ""}
             <button class="btn btn--ghost btn--sm" onclick="window.__nf.emitir(${o.id}, 'nfe')" ${temNfe ? "disabled" : ""}>
               <i class="fa-solid fa-box"></i> NF-e</button>
             <button class="btn btn--ghost btn--sm" onclick="window.__nf.emitir(${o.id}, 'nfse')" ${temNfse ? "disabled" : ""}>
@@ -113,14 +130,37 @@
 
   window.__nf = {
     async emitir(oid, tipo) {
-      const nome = tipo === "nfe" ? "NF-e (peças)" : "NFS-e (serviços)";
+      const nome = { nfce: "NFC-e (cupom fiscal das peças)", nfe: "NF-e (peças)", nfse: "NFS-e (serviços)" }[tipo];
       if (!confirm(`Emitir ${nome} da OS?`)) return;
       try {
         const r = await API.post("/api/notas/emitir", { os_id: oid, tipo });
-        if (r.status === "autorizada") toast(`${nome} autorizada`);
+        if (r.status === "autorizada") {
+          toast(`${nome} autorizada${r.numero ? " — nº " + r.numero : ""}`);
+          if (r.pdf_url) window.open(r.pdf_url, "_blank");
+        } else if (r.status === "processando") toast(r.mensagem || "Enviada — aguardando a prefeitura", "warning");
         else if (r.status === "nao_configurado") toast(r.mensagem || "Configure o gateway em Configurações", "warning");
         else if (r.status === "pendente") toast(r.mensagem || "Emissão pendente (gateway não configurado)", "warning");
         else toast(r.mensagem || `Status: ${r.status}`, r.ok ? "success" : "error");
+        carregar();
+      } catch (e) { toast(e.message, "error"); carregar(); }
+    },
+    async consultar(nid) {
+      try {
+        const r = await API.post(`/api/notas/${nid}/consultar`, {});
+        toast(r.status === "autorizada" ? `NFS-e autorizada${r.numero ? " — nº " + r.numero : ""}` : (r.mensagem || r.status),
+              r.status === "autorizada" ? "success" : "warning");
+        carregar();
+      } catch (e) { toast(e.message, "error"); }
+    },
+    async cancelar(nid, rotulo) {
+      const just = prompt(`Cancelar ${rotulo}? Informe a justificativa (mínimo 15 caracteres).
+` +
+                          "NFC-e só pode ser cancelada até 30 minutos após a emissão; NF-e até 24 horas.");
+      if (just === null) return;
+      if (just.trim().length < 15) { toast("A justificativa precisa ter pelo menos 15 caracteres", "warning"); return; }
+      try {
+        const r = await API.post(`/api/notas/${nid}/cancelar`, { justificativa: just.trim() });
+        toast(r.status === "cancelada" ? `${rotulo} cancelada` : (r.mensagem || "Cancelamento enviado"));
         carregar();
       } catch (e) { toast(e.message, "error"); }
     },

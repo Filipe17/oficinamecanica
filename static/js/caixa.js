@@ -718,15 +718,16 @@ function debounce(fn, ms = 350) {
             confirmado: !!l.confirmado, observacao: l.observacao || null,
           })),
         });
-        let nfMsg = "";
+        let nfMsg = "", nfPdf = null;
         if (nf === "nfce") {
           try {
             const e = await API.post("/api/nfce/emitir", { financeiro_id: fid, cpf_cnpj_consumidor: c.cliente_doc || "" });
-            nfMsg = e?.ok ? "NFC-e enviada para emissão." : (e?.erro || "");
+            nfMsg = e?.ok ? `NFC-e${e.numero ? " nº " + e.numero : ""} autorizada.` : (e?.erro || "");
+            nfPdf = e?.pdf_url || null;
           } catch (e) { nfMsg = "Documento fiscal não emitido: " + e.message; }
         }
         toast("Pagamento registrado");
-        posPagamento(r.pagamento_id, r.troco, nfMsg);
+        posPagamento(r.pagamento_id, r.troco, nfMsg, nfPdf);
         st.totais = r.totais;
       } catch (e) {
         toast(e.message, "error");
@@ -737,7 +738,7 @@ function debounce(fn, ms = 350) {
     atualizarResumo();
   }
 
-  function posPagamento(pid, troco, nfMsg) {
+  function posPagamento(pid, troco, nfMsg, nfPdf) {
     Modal.abrir("Pagamento confirmado", `
       <div class="cx-ok">
         <i class="fa-solid fa-circle-check"></i>
@@ -746,7 +747,8 @@ function debounce(fn, ms = 350) {
         ${troco > 0 ? `<div class="cx-ok__troco">Troco a devolver: <b>${money(troco)}</b></div>` : ""}
         ${nfMsg ? `<p class="text-muted"><i class="fa-solid fa-file-invoice"></i> ${esc(nfMsg)}</p>` : ""}
       </div>`,
-      `<button class="btn btn--outline" onclick="window.__cx.imprimir(${pid})"><i class="fa-solid fa-print"></i> Imprimir comprovante</button>
+      `${nfPdf ? `<a class="btn btn--outline" href="${esc(nfPdf)}" target="_blank"><i class="fa-solid fa-receipt"></i> Imprimir cupom fiscal</a>` : ""}
+       <button class="btn btn--outline" onclick="window.__cx.imprimir(${pid})"><i class="fa-solid fa-print"></i> Imprimir comprovante</button>
        <button class="btn btn--outline" onclick="window.__cx.enviar(${pid})"><i class="fa-brands fa-whatsapp"></i> Enviar comprovante</button>
        <button class="btn btn--primary" onclick="Modal.fechar();window.__cx.recarregar()"><i class="fa-solid fa-check"></i> Finalizar</button>`);
   }

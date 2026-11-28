@@ -681,6 +681,27 @@ def emitir_nfce():
         return jsonify({"erro": "Lançamento não encontrado"}), 404
 
     # ================================================================
+    # PROVEDOR BRASILNFE — emissão real da NFC-e das peças do orçamento
+    # (os serviços vão na NFS-e, pela tela Notas Fiscais)
+    # ================================================================
+    from api import brasilnfe
+    if brasilnfe.ativo():
+        if not fin.get("os_id"):
+            return jsonify({"erro": "Esta cobrança não está ligada a uma OS/orçamento"}), 400
+        from api.nfe import emitir_documento
+        try:
+            nid, res = emitir_documento(fin["os_id"], "nfce", cpf_cnpj or None, session.get("user_id"))
+        except brasilnfe.ErroBrasilNFe as e:
+            return jsonify({"ok": False, "erro": str(e)}), 400
+        ok = res["status"] == "autorizada"
+        return jsonify({
+            "ok": ok, "status": res["status"], "nota_id": nid, "numero": res.get("numero"),
+            "pdf_url": f"/api/notas/{nid}/pdf" if res.get("pdf_base64") else None,
+            "erro": None if ok else (res.get("mensagem") or "NFC-e não autorizada"),
+            "mensagem": res.get("mensagem"),
+        }), (200 if ok else 400)
+
+    # ================================================================
     # MODO 1: VIA PROVEDOR (Focus NFe, PlugNotas, NFe.io, eNotas...)
     # ================================================================
     if modo == "provedor":

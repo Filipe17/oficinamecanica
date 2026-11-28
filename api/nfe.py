@@ -201,6 +201,64 @@ def _registrar_nota(oid, tipo, ambiente, payload, resultado):
 
 
 # =========================================================================
+# Emissão pelo provedor BrasilNFe (NFC-e, NF-e e NFS-e)
+# =========================================================================
+ROTULO_TIPO = {"nfce": "NFC-e", "nfe": "NF-e", "nfse": "NFS-e"}
+
+
+def emitir_documento(oid, tipo, cpf_cnpj=None, usuario_id=None):
+    """
+    Emite a nota de uma OS/orçamento pela BrasilNFe e registra em notas_fiscais.
+    Usada pela tela Notas Fiscais e pelo Caixa (NFC-e ao receber).
+    Retorna (nota_id, resultado) ou lança brasilnfe.ErroBrasilNFe.
+    """
+    from api import brasilnfe
+    if tipo not in ROTULO_TIPO:
+        raise brasilnfe.ErroBrasilNFe("Tipo de nota inválido")
+    # Mesma mercadoria não pode sair em duas notas (NFC-e e NF-e são excludentes)
+    grupo = ("nfse",) if tipo == "nfse" else ("nfce", "nfe")
+    marcas = ",".join("?" * len(grupo))
+    ja = query(f"SELECT tipo, numero FROM notas_fiscais WHERE os_id=? AND tipo IN ({marcas}) "
+               f"AND status IN ('autorizada','processando') LIMIT 1", (oid, *grupo), fetchone=True)
+    if ja:
+        raise brasilnfe.ErroBrasilNFe(
+            f"Esta OS já tem {ROTULO_TIPO.get(ja['tipo'], ja['tipo'])} "
+            f"{'nº ' + str(ja['numero']) if ja.get('numero') else 'em processamento'}")
+
+    if tipo == "nfse":
+        # A NFS-e usa o id da nota como número do lote: grava antes de enviar
+        nid = query("INSERT INTO notas_fiscais (os_id, tipo, ambiente, status, valor, criado_em, atualizado_em) "
+                    "VALUES (?,?,?,?,?,?,?)", (oid, tipo, "", "processando", 0, now(), now()),
+                    commit=True)["_lastid"]
+        try:
+            res = brasilnfe.emitir_nfse(oid, nid)
+        except Exception:
+            query("DELETE FROM notas_fiscais WHERE id=?", (nid,), commit=True)
+            raise
+    else:
+        res = brasilnfe.emitir_nota_produto(oid, 65 if tipo == "nfce" else 55, cpf_cnpj)
+        nid = query("INSERT INTO notas_fiscais (os_id, tipo, ambiente, status, valor, criado_em, atualizado_em) "
+                    "VALUES (?,?,?,?,?,?,?)", (oid, tipo, res["ambiente"], "pendente", res["valor"], now(), now()),
+                    commit=True)["_lastid"]
+    _atualizar_nota(nid, res)
+    registrar_log(usuario_id, f"emitir_{tipo}", f"OS {oid} -> {res.get('status')} {res.get('numero') or ''}")
+    return nid, res
+
+
+def _atualizar_nota(nid, res):
+    """Grava o retorno do provedor na nota (sem apagar o que já havia)."""
+    campos = {"status": res.get("status"), "mensagem": (res.get("mensagem") or "")[:1000]}
+    for k in ("numero", "serie", "chave", "protocolo", "ref_externa", "xml", "pdf_base64", "valor", "ambiente"):
+        if res.get(k) not in (None, ""):
+            campos[k] = res[k]
+    if res.get("pdf_base64"):
+        campos["pdf_url"] = f"/api/notas/{nid}/pdf"
+    sets = ", ".join(f"{k}=?" for k in campos)
+    query(f"UPDATE notas_fiscais SET {sets}, atualizado_em=? WHERE id=?",
+          (*campos.values(), now(), nid), commit=True)
+
+
+# =========================================================================
 # Rotas
 # =========================================================================
 @nfe_bp.route("/api/notas", methods=["GET"])
@@ -218,7 +276,8 @@ def listar_notas():
         "FROM ordens_servico o LEFT JOIN clientes c ON c.id=o.cliente_id "
         "WHERE o.eh_orcamento=1 AND o.status='finalizada' "
         "ORDER BY o.id DESC LIMIT 200")
-    notas = query("SELECT * FROM notas_fiscais ORDER BY id DESC")
+    notas = query("SELECT id, os_id, tipo, ambiente, numero, serie, chave, protocolo, status, valor, mensagem, "
+                  "ref_externa, pdf_url, criado_em, atualizado_em FROM notas_fiscais ORDER BY id DESC")
     por_os = {}
     for n in notas:
         por_os.setdefault(n["os_id"], []).append(n)
@@ -236,7 +295,8 @@ def notas_da_os(oid):
     o, produtos, servicos = _dados_os(oid)
     if not o:
         return jsonify({"erro": "OS não encontrada"}), 404
-    notas = query("SELECT * FROM notas_fiscais WHERE os_id=? ORDER BY id DESC", (oid,))
+    notas = query("SELECT id, os_id, tipo, ambiente, numero, serie, chave, protocolo, status, valor, mensagem, "
+                  "ref_externa, pdf_url, criado_em, atualizado_em FROM notas_fiscais WHERE os_id=? ORDER BY id DESC", (oid,))
     return jsonify({
         "os": {"id": o["id"], "numero": o.get("numero"), "cliente": o.get("cliente_nome"),
                "total": o.get("total")},
@@ -259,6 +319,22 @@ def emitir():
     d = request.get_json(force=True)
     oid = d.get("os_id")
     tipo = (d.get("tipo") or "").lower()
+
+    # Provedor BrasilNFe: emissão real (NFC-e, NF-e ou NFS-e)
+    from api import brasilnfe
+    if brasilnfe.ativo():
+        try:
+            nid, res = emitir_documento(oid, tipo, d.get("cpf_cnpj"), session.get("user_id"))
+        except brasilnfe.ErroBrasilNFe as e:
+            return jsonify({"ok": False, "status": "erro", "mensagem": str(e)}), 400
+        return jsonify({"ok": res["status"] in ("autorizada", "processando"), "nota_id": nid,
+                        "status": res["status"], "numero": res.get("numero"),
+                        "mensagem": res.get("mensagem"),
+                        "pdf_url": f"/api/notas/{nid}/pdf" if res.get("pdf_base64") else None})
+
+    if tipo == "nfce":
+        return jsonify({"ok": False, "status": "nao_configurado",
+                        "mensagem": "Para emitir NFC-e, escolha a BrasilNFe em Configurações → Provedor fiscal"}), 400
     if tipo not in ("nfe", "nfse"):
         return jsonify({"erro": "Tipo deve ser 'nfe' ou 'nfse'"}), 400
 
@@ -304,7 +380,71 @@ def detalhe_nota(nid):
     n = query("SELECT * FROM notas_fiscais WHERE id=?", (nid,), fetchone=True)
     if not n:
         return jsonify({"erro": "Nota não encontrada"}), 404
+    n.pop("pdf_base64", None)  # o PDF sai pela rota própria
     return jsonify(n)
+
+
+@nfe_bp.route("/api/notas/<int:nid>/pdf", methods=["GET"])
+@login_obrigatorio
+def pdf_nota(nid):
+    """DANFE / DANFCE / DANFSE em PDF devolvido pelo provedor."""
+    import base64
+    from flask import Response
+    n = query("SELECT tipo, numero, chave, pdf_base64 FROM notas_fiscais WHERE id=?", (nid,), fetchone=True)
+    if not n or not n.get("pdf_base64"):
+        return jsonify({"erro": "PDF desta nota não disponível"}), 404
+    try:
+        dados = base64.b64decode(n["pdf_base64"])
+    except (ValueError, TypeError):
+        return jsonify({"erro": "PDF inválido"}), 500
+    nome = f"{n['tipo']}_{n.get('numero') or n.get('chave') or nid}.pdf"
+    return Response(dados, mimetype="application/pdf",
+                    headers={"Content-Disposition": f"inline; filename={nome}"})
+
+
+@nfe_bp.route("/api/notas/<int:nid>/consultar", methods=["POST"])
+@login_obrigatorio
+@perfil_permitido("administrador", "gerente", "financeiro")
+def consultar_nota(nid):
+    """Consulta na BrasilNFe uma NFS-e que ficou 'processando' na prefeitura."""
+    from api import brasilnfe
+    n = query("SELECT * FROM notas_fiscais WHERE id=?", (nid,), fetchone=True)
+    if not n:
+        return jsonify({"erro": "Nota não encontrada"}), 404
+    if n["tipo"] != "nfse" or not n.get("ref_externa"):
+        return jsonify({"erro": "Só NFS-e em processamento pode ser consultada"}), 400
+    try:
+        res = brasilnfe.consultar_nfse(n["ref_externa"])
+    except brasilnfe.ErroBrasilNFe as e:
+        return jsonify({"erro": str(e)}), 400
+    _atualizar_nota(nid, res)
+    return jsonify({"ok": True, "status": res["status"], "numero": res.get("numero"),
+                    "mensagem": res.get("mensagem")})
+
+
+@nfe_bp.route("/api/notas/<int:nid>/cancelar", methods=["POST"])
+@login_obrigatorio
+@perfil_permitido("administrador", "gerente")
+def cancelar_nota(nid):
+    """Cancela uma nota autorizada pela BrasilNFe (justificativa de 15+ caracteres)."""
+    from api import brasilnfe
+    n = query("SELECT * FROM notas_fiscais WHERE id=?", (nid,), fetchone=True)
+    if not n:
+        return jsonify({"erro": "Nota não encontrada"}), 404
+    if n["status"] != "autorizada":
+        return jsonify({"erro": "Só nota autorizada pode ser cancelada"}), 400
+    justificativa = (request.get_json(force=True) or {}).get("justificativa")
+    try:
+        r = brasilnfe.cancelar(n, justificativa)
+    except brasilnfe.ErroBrasilNFe as e:
+        return jsonify({"erro": str(e)}), 400
+    if not r["ok"]:
+        return jsonify({"erro": r["mensagem"]}), 400
+    query("UPDATE notas_fiscais SET status=?, mensagem=?, atualizado_em=? WHERE id=?",
+          ("cancelada" if r["status"] == "cancelada" else n["status"],
+           f"Cancelamento: {r['mensagem']} — {justificativa}"[:1000], now(), nid), commit=True)
+    registrar_log(session["user_id"], f"cancelar_{n['tipo']}", f"nota {nid}: {justificativa}")
+    return jsonify({"ok": True, "status": r["status"], "mensagem": r["mensagem"]})
 
 
 # =========================================================================
@@ -330,7 +470,7 @@ def exportar_lista():
         where.append("substr(criado_em,1,10) >= ?"); params.append(inicio)
     if fim:
         where.append("substr(criado_em,1,10) <= ?"); params.append(fim)
-    if tipo in ("nfe", "nfse"):
+    if tipo in ("nfe", "nfse", "nfce"):
         where.append("tipo = ?"); params.append(tipo)
 
     notas = query(
@@ -369,7 +509,7 @@ def exportar_zip():
         where.append("substr(criado_em,1,10) >= ?"); params.append(inicio)
     if fim:
         where.append("substr(criado_em,1,10) <= ?"); params.append(fim)
-    if tipo in ("nfe", "nfse"):
+    if tipo in ("nfe", "nfse", "nfce"):
         where.append("tipo = ?"); params.append(tipo)
 
     notas = query(

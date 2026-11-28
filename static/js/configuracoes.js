@@ -68,12 +68,48 @@
           <input name="empresa_inscricao_estadual" value="${c.empresa_inscricao_estadual || ""}" placeholder="ISENTO ou número"></div>
       </div>
 
+      <h3 style="margin:22px 0 4px;font-size:15px">Provedor fiscal &mdash; BrasilNFe</h3>
+      <p class="text-muted" style="margin:0 0 12px;font-size:13px">
+        Com a <a href="https://www.brasilnfe.com.br" target="_blank" rel="noopener">BrasilNFe</a>, toda a parte burocr&aacute;tica
+        (certificado digital, assinatura, envio &agrave; SEFAZ e &agrave; prefeitura, XML e PDF) fica com o provedor.
+        O sistema emite a <b>NFC-e (cupom fiscal) das pe&ccedil;as</b> e a <b>NFS-e dos servi&ccedil;os</b> direto da OS e do Caixa.
+      </p>
+      <div class="form-grid" id="cfg-form-provedor">
+        <div class="field"><label>Provedor fiscal</label>
+          <select name="fiscal_provedor" id="cfg-fiscal-provedor">
+            <option value="" ${(c.fiscal_provedor || "") !== "brasilnfe" ? "selected" : ""}>Nenhum</option>
+            <option value="brasilnfe" ${c.fiscal_provedor === "brasilnfe" ? "selected" : ""}>BrasilNFe</option>
+          </select></div>
+        <div class="field"><label>Token da BrasilNFe <span class="text-muted" style="font-weight:400">(token da empresa)</span></label>
+          <input type="password" name="brasilnfe_token" value="${c.brasilnfe_token || ""}" placeholder="Cole aqui o token do painel BrasilNFe" autocomplete="new-password" style="font-family:monospace"></div>
+        <div class="field"><label>CSOSN / CST do ICMS (padr&atilde;o)</label>
+          <input name="fiscal_csosn_padrao" value="${c.fiscal_csosn_padrao || "102"}" placeholder="102" maxlength="3"></div>
+        <div class="field"><label>CST do PIS/COFINS (padr&atilde;o)</label>
+          <input name="fiscal_pis_cofins_cst" value="${c.fiscal_pis_cofins_cst || "49"}" placeholder="49" maxlength="2"></div>
+        <div class="field"><label>Origem da mercadoria (padr&atilde;o)</label>
+          <select name="fiscal_origem_padrao">
+            ${[["0", "0 — Nacional"], ["1", "1 — Estrangeira (importação direta)"], ["2", "2 — Estrangeira (mercado interno)"]]
+              .map(([v, t]) => `<option value="${v}" ${(c.fiscal_origem_padrao || "0") === v ? "selected" : ""}>${t}</option>`).join("")}
+          </select></div>
+        <div class="field"><label>CFOP padr&atilde;o <span class="text-muted" style="font-weight:400">(quando o produto n&atilde;o tem)</span></label>
+          <input name="fiscal_cfop_padrao" value="${c.fiscal_cfop_padrao || "5102"}" placeholder="5102" maxlength="4"></div>
+        <div class="field col-2"><p style="font-size:.8rem;color:var(--text-muted);margin:0">
+          <i class="fa-solid fa-circle-info"></i>
+          O <b>certificado A1</b> e o <b>CSC</b> da NFC-e s&atilde;o cadastrados no painel da BrasilNFe (n&atilde;o aqui).
+          Comece em <b>Homologa&ccedil;&atilde;o</b> nos campos de ambiente abaixo e confirme CSOSN/CST e CFOP com o contador.
+          Cada produto precisa de <b>NCM</b> e cada servi&ccedil;o do <b>c&oacute;digo LC 116</b>.</p></div>
+      </div>
+
       <h3 style="margin:22px 0 4px;font-size:15px">NFC-e &mdash; Nota Fiscal Eletr&ocirc;nica (Cupom Fiscal / PDV)</h3>
-      <p class="text-muted" style="margin:0 0 8px;font-size:13px">
+      <p class="text-muted" id="cfg-nfce-brasilnfe" style="margin:0 0 8px;font-size:13px;display:none">
+        Com a BrasilNFe, a NFC-e das pe&ccedil;as sai no Caixa ao receber o pagamento (op&ccedil;&atilde;o &ldquo;Emitir NFC-e&rdquo;)
+        ou pela tela Notas Fiscais. Certificado e CSC ficam no painel da BrasilNFe.
+      </p>
+      <p class="text-muted" id="cfg-nfce-proprio" style="margin:0 0 8px;font-size:13px">
         Configure os dados fiscais e o certificado digital A1 (.pfx) para emiss&atilde;o de NFC-e.
         <strong>Sem o certificado, o sistema gera e salva o XML mas n&atilde;o transmite &agrave; SEFAZ.</strong>
       </p>
-      <div style="background:#fef9c3;border:1px solid #f59e0b;border-radius:10px;padding:.85rem 1rem;margin-bottom:14px;display:${c.nfe_certificado_pfx&&c.nfce_csc?'none':'flex'};gap:.75rem;align-items:flex-start">
+      <div id="cfg-aviso-esqueleto" style="background:#fef9c3;border:1px solid #f59e0b;border-radius:10px;padding:.85rem 1rem;margin-bottom:14px;display:${c.nfe_certificado_pfx&&c.nfce_csc?'none':'flex'};gap:.75rem;align-items:flex-start">
         <span style="font-size:1.2rem">&#x26A0;</span>
         <div>
           <strong style="color:#92400e">Modo Esqueleto &mdash; Aguardando ${c.nfe_certificado_pfx?"CSC":"Certificado Digital"}</strong><br>
@@ -111,7 +147,7 @@
             </div>
           </div>
         </div>
-        <div style="border:1px solid var(--border);border-radius:12px;padding:1rem">
+        <div id="cfg-bloco-cert" style="border:1px solid var(--border);border-radius:12px;padding:1rem">
           <div style="font-weight:700;margin-bottom:.75rem;font-size:.88rem">
             <i class="fa-solid fa-lock" style="color:#f59e0b;margin-right:6px"></i>Certificado e CSC
           </div>
@@ -153,14 +189,14 @@
             <option value="homologacao" ${(c.nfse_ambiente||"homologacao")==="homologacao"?"selected":""}>Homologa&ccedil;&atilde;o (teste)</option>
             <option value="producao" ${(c.nfse_ambiente||"")==="producao"?"selected":""}>Produ&ccedil;&atilde;o (valendo)</option>
           </select></div>
-        <div class="field col-2"><label>Provedor NFS-e</label>
+        <div class="field col-2 cfg-nfse-gateway"><label>Provedor NFS-e</label>
           <select name="nfse_provedor">
             ${["","focus","plugnotas","nfeio","enotas"].map((p)=>{
               const nm={"":"&mdash; selecione &mdash;",focus:"Focus NFe",plugnotas:"PlugNotas",nfeio:"NFe.io",enotas:"eNotas"};
               return `<option value="${p}" ${(c.nfse_provedor||"")===p?"selected":""}>${nm[p]}</option>`;
             }).join("")}
           </select></div>
-        <div class="field col-2"><label>Token / chave da API</label>
+        <div class="field col-2 cfg-nfse-gateway"><label>Token / chave da API</label>
           <input name="nfse_token" value="${c.nfse_token||""}" placeholder="Cole aqui o token do provedor" autocomplete="off"></div>
         <div class="field"><label>C&oacute;digo IBGE do munic&iacute;pio <a href="https://www.ibge.gov.br/explica/codigos-dos-municipios.php" target="_blank" style="font-size:.8rem">(consultar)</a></label>
           <input name="nfse_codigo_municipio" value="${c.nfse_codigo_municipio||""}" placeholder="Ex: 3550308 (S&atilde;o Paulo)"></div>
@@ -468,8 +504,26 @@
   ["fidelidade_reais_por_ponto", "fidelidade_valor_ponto"].forEach((n) => fidCampo(n)?.addEventListener("input", fidExemplo));
   fidExemplo();
 
+  // Com a BrasilNFe, certificado/CSC e o "provedor NFS-e" antigo não são usados (ficam no provedor)
+  const provedorFiscal = document.getElementById("cfg-fiscal-provedor");
+  const aplicarProvedor = () => {
+    const brasil = provedorFiscal?.value === "brasilnfe";
+    ["cfg-bloco-cert", "cfg-aviso-esqueleto"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.style.display = brasil ? "none" : (id === "cfg-aviso-esqueleto" ? el.dataset.display || "flex" : "");
+    });
+    document.querySelectorAll(".cfg-nfse-gateway").forEach((el) => { el.style.display = brasil ? "none" : ""; });
+    const txtBr = document.getElementById("cfg-nfce-brasilnfe"), txtProprio = document.getElementById("cfg-nfce-proprio");
+    if (txtBr) txtBr.style.display = brasil ? "" : "none";
+    if (txtProprio) txtProprio.style.display = brasil ? "none" : "";
+  };
+  const aviso = document.getElementById("cfg-aviso-esqueleto");
+  if (aviso) aviso.dataset.display = aviso.style.display;
+  provedorFiscal?.addEventListener("change", aplicarProvedor);
+  aplicarProvedor();
+
   document.getElementById("cfg-salvar").onclick = async () => {
-    const val = (n) => (document.querySelector(`#cfg-form [name="${n}"], #cfg-form-modo [name="${n}"], #cfg-form-fiscal [name="${n}"], #cfg-form-nfce [name="${n}"], #cfg-form-boleto [name="${n}"], #cfg-form-smtp [name="${n}"], #cfg-form-etiqueta [name="${n}"], #cfg-form-nfse [name="${n}"]`)?.value || "").trim();
+    const val = (n) => (document.querySelector(`#cfg-form [name="${n}"], #cfg-form-modo [name="${n}"], #cfg-form-fiscal [name="${n}"], #cfg-form-nfce [name="${n}"], #cfg-form-boleto [name="${n}"], #cfg-form-smtp [name="${n}"], #cfg-form-etiqueta [name="${n}"], #cfg-form-nfse [name="${n}"], #cfg-form-provedor [name="${n}"]`)?.value || "").trim();
     const dados = {
       empresa_nome: val("empresa_nome"),
       empresa_cnpj: val("empresa_cnpj"),
@@ -496,6 +550,12 @@
       nfce_csc: val("nfce_csc"),
       nfce_csc_id: val("nfce_csc_id"),
       nfce_ambiente: val("nfce_ambiente"),
+      fiscal_provedor: val("fiscal_provedor"),
+      brasilnfe_token: val("brasilnfe_token"),
+      fiscal_csosn_padrao: val("fiscal_csosn_padrao"),
+      fiscal_pis_cofins_cst: val("fiscal_pis_cofins_cst"),
+      fiscal_origem_padrao: val("fiscal_origem_padrao"),
+      fiscal_cfop_padrao: val("fiscal_cfop_padrao"),
       nfse_ativo: val("nfse_ativo"),
       nfse_provedor: val("nfse_provedor"),
       nfse_token: val("nfse_token"),

@@ -767,6 +767,8 @@ def _migrar_colunas():
     _garantir_coluna("financeiro", "categoria", "TEXT")            # categoria da DRE
     _garantir_coluna("produtos", "produto_pai_id", "INTEGER")      # variação -> produto pai
     _garantir_coluna("produtos", "variacao_atributo", "TEXT")      # ex.: "Cor: Preto"
+    # PDF (DANFE/DANFCE/DANFSE) devolvido pelo provedor fiscal, em base64
+    _garantir_coluna("notas_fiscais", "pdf_base64", "TEXT")
     # Ano em que o cliente recebeu o email de parabéns (evita envio duplicado)
     _garantir_coluna("clientes", "parabens_enviado_ano", "INTEGER")
     # Comissão: data em que foi liberada (NULL = aguardando o pagamento da OS).
