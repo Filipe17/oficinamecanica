@@ -289,24 +289,84 @@ def listar_lembretes():
     return jsonify({"dados": lista, "total": len(lista), "total_pendente": total_pendente, "total_atrasado": total_atrasado})
 
 
+def _chave_lembrete(r):
+    """Um lembrete por veículo (ou por cliente, quando a OS não tem veículo)."""
+    return ("v", r["veiculo_id"]) if r.get("veiculo_id") else ("c", r.get("cliente_id"))
+
+
 def _gerar_lembretes_automaticos(intervalo_dias=180):
+    """
+    Mantém UM lembrete de revisão por veículo, contado a partir da OS
+    finalizada mais recente dele:
+      - veículo sem lembrete           -> cria um, pendente;
+      - lembrete pendente + OS mais nova -> atualiza o lembrete para a OS nova;
+      - lembrete já enviado/agendado/dispensado + OS mais nova -> novo ciclo
+        (cria outro pendente);
+      - OS mais antiga ou do mesmo dia do lembrete atual -> nada a fazer.
+    Também junta lembretes pendentes repetidos do mesmo veículo (criados pela
+    regra antiga, que fazia um por OS), mantendo o mais recente.
+    """
     from datetime import date, timedelta
-    sem_lembrete = query(
+    _juntar_lembretes_repetidos()
+
+    candidatas = query(
         "SELECT o.id, o.cliente_id, o.veiculo_id, o.data FROM ordens_servico o "
         "WHERE o.status='finalizada' AND o.eh_orcamento=0 AND o.cliente_id IS NOT NULL "
         "AND NOT EXISTS (SELECT 1 FROM lembretes_revisao l WHERE l.os_id=o.id)")
-    for os in sem_lembrete:
-        data_os = (os.get("data") or "")[:10]
-        if not data_os: continue
+    # Só a OS mais recente de cada veículo interessa
+    mais_nova = {}
+    for o in candidatas:
+        data_os = (o.get("data") or "")[:10]
+        if not data_os:
+            continue
+        k = _chave_lembrete(o)
+        if k not in mais_nova or (data_os, o["id"]) > ((mais_nova[k].get("data") or "")[:10], mais_nova[k]["id"]):
+            mais_nova[k] = o
+
+    for k, o in mais_nova.items():
+        data_os = (o.get("data") or "")[:10]
         try:
-            dt = date.fromisoformat(data_os)
-            data_prevista = (dt + timedelta(days=intervalo_dias)).isoformat()
-        except Exception: continue
-        query(
-            "INSERT INTO lembretes_revisao (cliente_id, veiculo_id, os_id, "
-            "data_ultima_os, data_prevista, intervalo_dias, status, criado_em) VALUES (?,?,?,?,?,?,?,?)",
-            (os["cliente_id"], os.get("veiculo_id"), os["id"],
-             data_os, data_prevista, intervalo_dias, "pendente", now()), commit=True)
+            data_prevista = (date.fromisoformat(data_os) + timedelta(days=intervalo_dias)).isoformat()
+        except Exception:
+            continue
+        campo, valor = ("veiculo_id", k[1]) if k[0] == "v" else ("cliente_id", k[1])
+        filtro_extra = "" if k[0] == "v" else " AND veiculo_id IS NULL"
+        atual = query(
+            f"SELECT id, status, data_ultima_os FROM lembretes_revisao WHERE {campo}=?{filtro_extra} "
+            "ORDER BY data_ultima_os DESC, id DESC LIMIT 1", (valor,), fetchone=True)
+        if atual and data_os <= (atual.get("data_ultima_os") or ""):
+            continue                     # já coberto por um lembrete igual ou mais novo
+        if atual and atual.get("status") == "pendente":
+            query("UPDATE lembretes_revisao SET os_id=?, cliente_id=?, data_ultima_os=?, data_prevista=?, "
+                  "intervalo_dias=? WHERE id=?",
+                  (o["id"], o["cliente_id"], data_os, data_prevista, intervalo_dias, atual["id"]), commit=True)
+        else:
+            query(
+                "INSERT INTO lembretes_revisao (cliente_id, veiculo_id, os_id, "
+                "data_ultima_os, data_prevista, intervalo_dias, status, criado_em) VALUES (?,?,?,?,?,?,?,?)",
+                (o["cliente_id"], o.get("veiculo_id"), o["id"],
+                 data_os, data_prevista, intervalo_dias, "pendente", now()), commit=True)
+
+
+def _juntar_lembretes_repetidos():
+    """
+    Lembretes PENDENTES repetidos do mesmo veículo viram um só: fica o da OS
+    mais recente; os outros (gerados automaticamente, ainda sem envio) saem.
+    Enviados, agendados e dispensados ficam como histórico.
+    """
+    pend = query("SELECT id, cliente_id, veiculo_id, data_ultima_os FROM lembretes_revisao "
+                 "WHERE status='pendente' ORDER BY data_ultima_os DESC, id DESC")
+    vistos, sobras = set(), []
+    for l in pend:
+        k = _chave_lembrete(l)
+        if k in vistos:
+            sobras.append(l["id"])
+        else:
+            vistos.add(k)
+    for lid in sobras:
+        query("DELETE FROM lembretes_revisao WHERE id=? AND status='pendente'", (lid,), commit=True)
+    if sobras:
+        print(f"[lembretes] {len(sobras)} lembrete(s) pendente(s) repetido(s) juntado(s)")
 
 
 @agendamentos_bp.route("/api/lembretes/<int:lid>/registrar", methods=["POST"])
