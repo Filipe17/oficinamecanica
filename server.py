@@ -51,6 +51,7 @@ from api.conta_cliente import conta_cliente_bp
 from api.conciliacao import conciliacao_bp
 from api.fidelidade import fidelidade_bp
 from api.assinaturas import assinaturas_bp
+from api.push import push_bp
 
 # Diretórios base
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -123,7 +124,7 @@ app.config.update(
 # Registro dos Blueprints (cada módulo cuida de um domínio)
 for bp in (usuarios_bp, clientes_bp, veiculos_bp, produtos_bp, estoque_bp,
            os_bp, financeiro_bp, pdv_bp, xml_bp, relatorios_bp, dre_bp, nfe_bp, agendamentos_bp, boletos_bp, cartao_bp, cheques_bp, permissoes_bp, nps_bp,
-           configuracoes_bp, caixa_bp, servicos_bp, recuperar_senha_bp, conta_cliente_bp, conciliacao_bp, fidelidade_bp, assinaturas_bp):
+           configuracoes_bp, caixa_bp, servicos_bp, recuperar_senha_bp, conta_cliente_bp, conciliacao_bp, fidelidade_bp, assinaturas_bp, push_bp):
     app.register_blueprint(bp)
 
 

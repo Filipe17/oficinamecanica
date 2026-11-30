@@ -485,3 +485,12 @@ table.data tbody tr:last-child td { border-bottom: 0; }
 .ass-alerta { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: #fff7ed; color: #9a3412; font-size: 13px; text-align: left; }
 .ass-hash { margin-top: 10px; font-size: 11px; color: var(--text-muted, #6b7385); word-break: break-all; }
 @media (max-width: 760px) { .ass-grid { grid-template-columns: 1fr; } }
+
+/* Notificações push */
+.btn-push--off { opacity: .55; }
+.push-lista { list-style: none; padding: 0; margin: 8px 0 14px; }
+.push-lista li { padding: 5px 0; }
+.push-lista i { width: 22px; color: var(--primary); }
+.push-status { padding: 10px 12px; border-radius: 8px; background: var(--surface-2, #f1f4f9); font-weight: 600; }
+.push-status--on { background: #ecfdf5; color: #047857; }
+.push-aviso { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: #fff7ed; color: #9a3412; font-size: 13px; line-height: 1.5; }

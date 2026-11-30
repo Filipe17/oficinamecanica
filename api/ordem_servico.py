@@ -395,6 +395,9 @@ def criar():
     _recalcular_total(oid)
     _atualizar_km_veiculo(d.get("veiculo_id"), _km(d.get("quilometragem")))
     registrar_log(session["user_id"], "criar_os", str(oid))
+    if not eh_orc and mecanico_id:
+        from api.push import evento_os
+        evento_os("atribuida", oid, autor=session.get("user_id"), mecanico_id=mecanico_id)
     return jsonify({"ok": True, "id": oid}), 201
 
 
@@ -455,9 +458,17 @@ def editar(oid):
             import traceback
             traceback.print_exc()
     # Se mecânico preencheu diagnóstico, notifica admin/gerente
+    from api.push import evento_os
     if session.get("perfil") == "mecanico" and (d.get("diagnostico") or "").strip():
         query("UPDATE ordens_servico SET diagnostico_notificado=1 WHERE id=? AND (diagnostico_notificado IS NULL OR diagnostico_notificado=0)",
               (oid,), commit=True)
+        if not atual.get("diagnostico_notificado"):
+            evento_os("diagnostico", oid, autor=session.get("user_id"))
+    # Notificações push: OS passou para outro mecânico / cliente aprovou o orçamento
+    if atual.get("eh_orcamento") != 1 and d.get("mecanico_id") and             str(d.get("mecanico_id")) != str(atual.get("mecanico_id") or ""):
+        evento_os("atribuida", oid, autor=session.get("user_id"), mecanico_id=d.get("mecanico_id"))
+    if d.get("status") == "cliente_aprovou" and atual.get("status") != "cliente_aprovou":
+        evento_os("orcamento_aprovado", oid, autor=session.get("user_id"))
     registrar_log(session["user_id"], "editar_os", str(oid))
     return jsonify({"ok": True})
 
@@ -651,6 +662,8 @@ def finalizar(oid):
                 if ref_id:
                     query("UPDATE ordens_servico SET orc_finalizado_notif=1 WHERE id=? AND eh_orcamento=0",
                           (ref_id,), commit=True)
+                    from api.push import evento_os
+                    evento_os("orcamento_finalizado", int(ref_id), autor=session.get("user_id"))
         except Exception:
             pass
 

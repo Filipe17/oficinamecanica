@@ -39,8 +39,8 @@
 15. ⬜ **Contabilidade / SPED** — arquivo para o contador (formato depende do cliente).
 16. ✅ **Assinatura digital** — OS → botão *Assinatura*: o cliente assina com o dedo na tela (balcão) ou por link enviado no WhatsApp; guarda nome, data/hora, IP, o conteúdo assinado (itens e total) com código de verificação, avisa se a OS mudou depois, e a assinatura sai na impressão da OS.
 17. ✅ **App instalável (PWA)** — instala no PC e no celular pelo botão "Instalar app" (manifest + service worker).
-18. 🟨 **Notificações em tempo real** — avisos por consulta a cada 30s (orçamento aprovado, diagnóstico pendente, orçamento finalizado).
-    *Falta:* outros eventos (OS chegou, agendamento confirmado) e push no navegador/celular.
+18. 🟨 **Notificações em tempo real** — avisos na tela por consulta a cada 30s e **push no PC e no celular** (sino na barra do topo): OS atribuída ao mecânico, orçamento aprovado, diagnóstico registrado e orçamento finalizado, mesmo com o sistema fechado.
+    *Falta:* push de agendamento (hoje só a equipe mexe na agenda).
 19. ⬜ **Controle de filiais** — painel consolidado (quando tiver cliente com filiais).
 20. 🟨 **Integração WhatsApp** — mensagens prontas abrem o WhatsApp (wa.me/Web) em várias telas: OS, cobranças, NPS, lembretes, agendamentos.
     *Falta:* WhatsApp Business API para envio automático, sem clique.

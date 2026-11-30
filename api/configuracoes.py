@@ -53,7 +53,8 @@ CHAVES = ["empresa_nome", "empresa_cnpj", "empresa_telefone", "empresa_cep",
 # (a tela sabe que está "configurado") e o POST ignora a máscara (mantém o atual).
 SEGREDOS = {"smtp_senha", "nfe_token", "nfse_token", "boleto_token",
             "boleto_banco_credenciais", "nfe_certificado_pfx", "nfce_certificado_pfx",
-            "nfe_certificado_senha", "nfce_csc", "brasilnfe_token"}
+            "nfe_certificado_senha", "nfce_csc", "brasilnfe_token",
+            "push_vapid_privada"}
 MASCARA = "••••••••"
 
 # Limite da logo em base64 (~400 KB de imagem) para não inchar o banco/respostas.

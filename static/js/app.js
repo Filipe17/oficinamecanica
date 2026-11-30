@@ -772,4 +772,10 @@ window.OSSync = {
   const s = document.createElement("script");
   s.src = "/static/js/pwa.js";
   document.head.appendChild(s);
+  // Notificações push (sino na barra do topo) — só nas telas do sistema
+  if (location.pathname.startsWith("/sistema/") && !location.pathname.endsWith("/login")) {
+    const p = document.createElement("script");
+    p.src = "/static/js/push.js";
+    document.head.appendChild(p);
+  }
 })();

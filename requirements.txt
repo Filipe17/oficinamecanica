@@ -9,3 +9,6 @@ gunicorn==22.0.0
 psycopg2-binary==2.9.9
 
 sqlparse
+
+# Notificações push no navegador/celular (Web Push com VAPID)
+pywebpush==2.5.0

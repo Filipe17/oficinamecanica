@@ -506,6 +506,18 @@ def init_db():
             criado_em TEXT
         )""",
 
+        # Aparelhos inscritos para receber notificações push (um por navegador)
+        f"""CREATE TABLE IF NOT EXISTS push_inscricoes (
+            id {pk},
+            usuario_id INTEGER NOT NULL REFERENCES usuarios(id),
+            endpoint TEXT UNIQUE NOT NULL,
+            p256dh TEXT NOT NULL,
+            auth TEXT NOT NULL,
+            navegador TEXT,
+            criado_em TEXT,
+            ultimo_envio TEXT
+        )""",
+
         # Assinatura digital do cliente na OS (no balcão ou por link no celular).
         # Guarda o resumo do que foi assinado (itens e total) para provar o
         # conteúdo mesmo que a OS mude depois, e o hash SHA-256 desse resumo.
