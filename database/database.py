@@ -506,6 +506,28 @@ def init_db():
             criado_em TEXT
         )""",
 
+        # Assinatura digital do cliente na OS (no balcão ou por link no celular).
+        # Guarda o resumo do que foi assinado (itens e total) para provar o
+        # conteúdo mesmo que a OS mude depois, e o hash SHA-256 desse resumo.
+        f"""CREATE TABLE IF NOT EXISTS os_assinaturas (
+            id {pk},
+            os_id INTEGER NOT NULL REFERENCES ordens_servico(id),
+            token TEXT UNIQUE,         -- link público para assinar no celular
+            status TEXT DEFAULT 'pendente',   -- pendente | assinada
+            nome TEXT,                 -- nome de quem assinou
+            documento TEXT,            -- CPF/RG (opcional)
+            imagem TEXT,               -- assinatura em PNG (data:image/png;base64,...)
+            resumo TEXT,               -- JSON com itens e total no momento da assinatura
+            total_assinado REAL,
+            hash TEXT,                 -- SHA-256 do resumo
+            origem TEXT,               -- balcao | link
+            ip TEXT,
+            navegador TEXT,
+            usuario_id INTEGER,        -- quem gerou o link / colheu no balcão
+            criado_em TEXT,
+            assinado_em TEXT
+        )""",
+
         f"""CREATE TABLE IF NOT EXISTS clientes_comunicacoes (
             id {pk},
             cliente_id INTEGER NOT NULL REFERENCES clientes(id),

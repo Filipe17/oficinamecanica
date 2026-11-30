@@ -776,7 +776,7 @@ def excluir(oid):
     if query("SELECT id FROM nps_pesquisas WHERE os_id=? LIMIT 1", (oid,), fetchone=True):
         return jsonify({"erro": "Esta OS tem pesquisa de satisfação (NPS) e não pode ser excluída"}), 400
     # Registros que dependem da OS (chave estrangeira) saem junto com ela
-    for tabela in ("os_itens", "os_checklist", "os_fotos", "garantias"):
+    for tabela in ("os_itens", "os_checklist", "os_fotos", "os_assinaturas", "garantias"):
         query(f"DELETE FROM {tabela} WHERE os_id=?", (oid,), commit=True)
     # Lembrete de revisão continua valendo para o veículo: só perde o vínculo
     query("UPDATE lembretes_revisao SET os_id=NULL WHERE os_id=?", (oid,), commit=True)

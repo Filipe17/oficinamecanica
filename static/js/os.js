@@ -336,6 +336,7 @@
       ${ed ? `<button class="btn btn--ghost" onclick="window.__os.imprimir(${o.id})"><i class="fa-solid fa-print"></i> Imprimir</button>` : ""}
       ${ed && !EH_ORC ? `<button class="btn btn--outline" onclick="window.__os.abrirChecklist(${o.id})"><i class="fa-solid fa-clipboard-check"></i> Checklist</button>` : ""}
       ${ed && !EH_ORC ? `<button class="btn btn--outline" onclick="window.__os.abrirFotos(${o.id})"><i class="fa-solid fa-camera"></i> Fotos</button>` : ""}
+      ${ed && !EH_ORC ? `<button class="btn btn--outline" onclick="window.__os.abrirAssinatura(${o.id})"><i class="fa-solid fa-signature"></i> Assinatura</button>` : ""}
       ${ed && !EH_ORC && !isMecanico && o.status === "finalizada" ? `<button class="btn btn--outline" onclick="window.__nps?.abrirEnvio(${o.id},${o.cliente_id},'${(o.cliente_nome||'').replace(/'/g,"\'")}','${o.cliente_email||''}','${o.cliente_whatsapp||o.cliente_telefone||''}')"><i class="fa-solid fa-star"></i> NPS</button>` : ""}
       ${ed && !EH_ORC && !isMecanico && ["finalizada","finalizada_mecanico"].includes(o.status)
         ? `<button class="btn btn--outline" style="color:#16a34a;border-color:#16a34a" title="${o.retirada_avisada_em ? "Cliente avisado em " + fmtDataHora(o.retirada_avisada_em) : "Enviar mensagem de veículo pronto"}" onclick="window.__os.avisarRetirada(${o.id})"><i class="fa-brands fa-whatsapp"></i> ${o.retirada_avisada_em ? "Avisar de novo" : "Avisar cliente"}</button>`
@@ -463,6 +464,9 @@
     async imprimir(id) {
       try {
         const o = await API.get(`/api/os/${id}`);
+        if (Number(o.eh_orcamento) !== 1) {
+          try { o.__assinatura = (await API.get(`/api/os/${id}/assinatura`)).assinatura; } catch (_) {}
+        }
         imprimirRecibo(o);
       } catch (e) { toast(e.message, "error"); }
     },
@@ -756,6 +760,12 @@
         .obs h3 { font-size: 12px; text-transform: uppercase; color: #666; margin: 0 0 4px; }
         .assinaturas { display: flex; gap: 40px; margin-top: 60px; }
         .assinaturas .ass { flex: 1; text-align: center; border-top: 1px solid #111; padding-top: 6px; font-size: 12px; }
+        .assinaturas.com-img { margin-top: 24px; align-items: flex-start; }
+        .ass-img { flex: 1; text-align: center; }
+        .ass-espaco { height: 72px; display: flex; align-items: flex-end; justify-content: center; }
+        .ass-espaco img { max-height: 70px; max-width: 100%; }
+        .ass-img .ass { display: block; }
+        .ass-info { font-size: 9px; color: #555; margin-top: 3px; line-height: 1.35; word-break: break-all; }
         .rodape { margin-top: 30px; text-align: center; font-size: 11px; color: #888; }
         @media print { body { padding: 0; } @page { margin: 16mm; } }
       </style></head><body>
@@ -811,10 +821,18 @@
 
       ${o.garantia ? `<div class="obs"><h3>Garantia</h3><div>${o.garantia}</div></div>` : ""}
 
-      <div class="assinaturas">
+      ${o.__assinatura ? `<div class="assinaturas com-img">
+        <div class="ass-img">
+          <div class="ass-espaco"><img src="${o.__assinatura.imagem}" alt="Assinatura"></div>
+          <div class="ass">Cliente — ${String(o.__assinatura.nome || "").replace(/</g, "&lt;")}</div>
+          <div class="ass-info">Assinado digitalmente em ${fmtDataHora(o.__assinatura.assinado_em)}${o.__assinatura.origem === "link" ? " pelo celular" : ""}
+            · total ${fmt.moeda(o.__assinatura.total_assinado)}<br>Verificação: ${o.__assinatura.hash}</div>
+        </div>
+        <div class="ass-img"><div class="ass-espaco"></div><div class="ass">Responsável — ${ofc.nome}</div></div>
+      </div>` : `<div class="assinaturas">
         <div class="ass">Cliente</div>
         <div class="ass">Responsável — ${ofc.nome}</div>
-      </div>
+      </div>`}
 
       <div class="rodape">Emitido em ${fmt.dataHora(new Date().toISOString())} — ${ofc.nome}</div>
 
@@ -999,6 +1017,172 @@
   // -----------------------------------------------------------------------
   // OS de Retorno por Garantia
   // -----------------------------------------------------------------------
+  // -----------------------------------------------------------------------
+  // Assinatura digital do cliente (no balcão ou por link no celular)
+  // -----------------------------------------------------------------------
+  // Quadro de assinatura com o dedo/mouse. Devolve funções para limpar,
+  // saber se está vazio e gerar o PNG recortado (arquivo pequeno).
+  function criarQuadro(cv, dica) {
+    const ctx = cv.getContext("2d");
+    let desenhou = false, ativo = false, ultimo = null;
+    function ajustar() {
+      const r = cv.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+      if (!r.width) return;
+      cv.width = r.width * d; cv.height = r.height * d;
+      ctx.setTransform(d, 0, 0, d, 0, 0);
+      ctx.lineWidth = 2.5; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = "#0b1f4d";
+      desenhou = false; if (dica) dica.style.display = "";
+    }
+    const ponto = (e) => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    cv.addEventListener("pointerdown", (e) => { ativo = true; ultimo = ponto(e); cv.setPointerCapture(e.pointerId); e.preventDefault(); });
+    cv.addEventListener("pointermove", (e) => {
+      if (!ativo) return;
+      const p = ponto(e);
+      ctx.beginPath(); ctx.moveTo(ultimo.x, ultimo.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+      ultimo = p; desenhou = true; if (dica) dica.style.display = "none"; e.preventDefault();
+    });
+    ["pointerup", "pointercancel", "pointerleave"].forEach((t) => cv.addEventListener(t, () => { ativo = false; }));
+    requestAnimationFrame(ajustar);
+    return {
+      limpar: ajustar,
+      vazio: () => !desenhou,
+      imagem() {
+        const d = ctx.getImageData(0, 0, cv.width, cv.height).data;
+        let x0 = cv.width, y0 = cv.height, x1 = 0, y1 = 0;
+        for (let y = 0; y < cv.height; y++) for (let x = 0; x < cv.width; x++)
+          if (d[(y * cv.width + x) * 4 + 3] > 0) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+        const m = 8, w = Math.min(cv.width, x1 - x0 + 2 * m), h = Math.min(cv.height, y1 - y0 + 2 * m);
+        const escala = Math.min(1, 600 / w);
+        const out = document.createElement("canvas");
+        out.width = Math.round(w * escala); out.height = Math.round(h * escala);
+        out.getContext("2d").drawImage(cv, Math.max(0, x0 - m), Math.max(0, y0 - m), w, h, 0, 0, out.width, out.height);
+        return out.toDataURL("image/png");
+      },
+    };
+  }
+
+  const escAss = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  let _pollAss = null;
+
+  api.abrirAssinatura = async function (osId) {
+    clearInterval(_pollAss);
+    let r;
+    try { r = await API.get(`/api/os/${osId}/assinatura`); }
+    catch (e) { toast(e.message, "error"); return; }
+    const a = r.assinatura;
+    const podeRemover = ["administrador", "gerente", "atendente"].includes(Layout.usuario?.perfil);
+
+    if (a) {
+      const mudou = Math.abs(Number(a.total_assinado || 0) - Number(r.total_atual || 0)) > 0.009;
+      Modal.abrir(`<i class="fa-solid fa-signature"></i> Assinatura — ${escAss(r.numero)}`, `
+        <div class="ass-ok">
+          <img src="${a.imagem}" alt="Assinatura do cliente">
+          <div><b>${escAss(a.nome)}</b>${a.documento ? ` — ${escAss(a.documento)}` : ""}</div>
+          <div class="text-muted">Assinada em ${fmtDataHora(a.assinado_em)} ${a.origem === "link" ? "pelo link no celular" : "no balcão"}
+            · total assinado ${fmt.moeda(a.total_assinado)}</div>
+          ${mudou ? `<div class="ass-alerta"><i class="fa-solid fa-triangle-exclamation"></i>
+            A OS mudou depois da assinatura: total atual ${fmt.moeda(r.total_atual)}. Se precisar, remova e peça uma nova assinatura.</div>` : ""}
+          <div class="ass-hash" title="Código de verificação (SHA-256) do conteúdo assinado">Verificação: ${escAss(a.hash)}</div>
+        </div>`,
+        `<button class="btn btn--ghost" onclick="Modal.fechar()">Fechar</button>
+         ${podeRemover ? `<button class="btn btn--danger" onclick="window.__os.removerAssinatura(${osId})"><i class="fa-solid fa-trash"></i> Remover assinatura</button>` : ""}
+         <button class="btn btn--primary" onclick="window.__os.imprimir(${osId})"><i class="fa-solid fa-print"></i> Imprimir OS</button>`);
+      return;
+    }
+
+    const p = r.pendente;
+    Modal.abrir(`<i class="fa-solid fa-signature"></i> Assinatura do cliente — ${escAss(r.numero)}`, `
+      <div class="ass-grid">
+        <div class="ass-bloco">
+          <h4><i class="fa-solid fa-pen"></i> Assinar agora, nesta tela</h4>
+          <div class="field"><label>Nome de quem assina</label><input id="ass-nome" value="${escAss(r.cliente_nome)}"></div>
+          <div class="field"><label>CPF ou RG <span class="text-muted" style="font-weight:400">(opcional)</span></label>
+            <input id="ass-doc" value="${escAss(r.cliente_doc)}"></div>
+          <div class="ass-quadro"><canvas id="ass-cv"></canvas><span id="ass-dica">assine aqui com o dedo ou o mouse</span></div>
+          <div class="ass-acoes">
+            <button class="btn btn--ghost btn--sm" id="ass-limpar"><i class="fa-solid fa-eraser"></i> Limpar</button>
+            <button class="btn btn--primary btn--sm" id="ass-salvar"><i class="fa-solid fa-check"></i> Salvar assinatura</button>
+          </div>
+        </div>
+        <div class="ass-bloco">
+          <h4><i class="fa-solid fa-mobile-screen"></i> Ou enviar para o celular do cliente</h4>
+          <p class="text-muted">O cliente recebe um link, confere a OS e assina pelo celular. Esta janela atualiza sozinha quando ele assinar.</p>
+          <div class="ass-acoes">
+            <button class="btn btn--outline btn--sm" style="color:#16a34a;border-color:#16a34a" id="ass-whats"><i class="fa-brands fa-whatsapp"></i> Enviar pelo WhatsApp</button>
+            <button class="btn btn--ghost btn--sm" id="ass-copiar"><i class="fa-solid fa-link"></i> Copiar link</button>
+          </div>
+          <div id="ass-status" class="text-muted" style="margin-top:10px">${p ? `<i class="fa-solid fa-clock"></i> Link gerado em ${fmtDataHora(p.criado_em)} — aguardando a assinatura.` : ""}</div>
+        </div>
+      </div>`,
+      `<button class="btn btn--ghost" onclick="Modal.fechar()">Fechar</button>`, true);
+
+    const quadro = criarQuadro(document.getElementById("ass-cv"), document.getElementById("ass-dica"));
+    document.getElementById("ass-limpar").onclick = () => quadro.limpar();
+    document.getElementById("ass-salvar").onclick = async (ev) => {
+      const btn = ev.currentTarget;
+      const nome = document.getElementById("ass-nome").value.trim();
+      if (!nome) { toast("Informe o nome de quem assina", "warning"); return; }
+      if (quadro.vazio()) { toast("Peça para o cliente assinar no quadro", "warning"); return; }
+      btn.disabled = true;
+      try {
+        await API.post(`/api/os/${osId}/assinatura`, { nome, documento: document.getElementById("ass-doc").value, imagem: quadro.imagem() });
+        toast("Assinatura registrada");
+        api.abrirAssinatura(osId);
+      } catch (e) { toast(e.message, "error"); btn.disabled = false; }
+    };
+
+    async function link() {
+      const g = await API.post(`/api/os/${osId}/assinatura/link`, {});
+      const st = document.getElementById("ass-status");
+      if (st) st.innerHTML = `<i class="fa-solid fa-clock"></i> Link pronto — aguardando a assinatura do cliente.`;
+      vigiar();
+      return location.origin + g.caminho;
+    }
+    document.getElementById("ass-copiar").onclick = async () => {
+      try {
+        const url = await link();
+        try { await navigator.clipboard.writeText(url); toast("Link copiado"); }
+        catch (_) { prompt("Copie o link:", url); }
+      } catch (e) { toast(e.message, "error"); }
+    };
+    document.getElementById("ass-whats").onclick = async () => {
+      let fone = String(r.cliente_fone || "").replace(/\D/g, "");
+      if (!fone) { toast("Cliente sem WhatsApp/telefone no cadastro. Use Copiar link.", "warning"); return; }
+      if (!(fone.startsWith("55") && fone.length >= 12)) fone = "55" + fone;
+      const janela = window.WhatsApp ? WhatsApp.reservar() : window.open("", "_blank");
+      try {
+        const url = await link();
+        const empresa = Layout.config?.empresa_nome || "a oficina";
+        const msg = `Olá, ${(r.cliente_nome || "").split(" ")[0]}! Aqui é da ${empresa}.\n` +
+          `Para confirmar a Ordem de Serviço ${r.numero}, confira os itens e assine pelo link:\n${url}`;
+        if (window.WhatsApp) WhatsApp.enviar(janela, fone, msg);
+        else if (janela) janela.location.href = `https://wa.me/${fone}?text=${encodeURIComponent(msg)}`;
+      } catch (e) { janela?.close(); toast(e.message, "error"); }
+    };
+
+    // Enquanto a janela estiver aberta, confere se o cliente já assinou pelo link
+    function vigiar() {
+      clearInterval(_pollAss);
+      _pollAss = setInterval(async () => {
+        if (!document.getElementById("ass-status")) { clearInterval(_pollAss); return; }
+        try {
+          const s = await API.get(`/api/os/${osId}/assinatura`);
+          if (s.assinatura) { clearInterval(_pollAss); toast("O cliente assinou a OS"); api.abrirAssinatura(osId); }
+        } catch (_) {}
+      }, 4000);
+    }
+    if (p) vigiar();
+  };
+
+  api.removerAssinatura = async function (osId) {
+    if (!confirm("Remover a assinatura desta OS? Depois será preciso colher uma nova.")) return;
+    try {
+      await API.del(`/api/os/${osId}/assinatura`);
+      toast("Assinatura removida");
+      api.abrirAssinatura(osId);
+    } catch (e) { toast(e.message, "error"); }
+  };
+
   // -----------------------------------------------------------------------
   // Fotos do veículo na entrada
   // -----------------------------------------------------------------------

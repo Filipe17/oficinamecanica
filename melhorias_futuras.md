@@ -37,7 +37,7 @@
 14. 🟨 **NFC-e / NFS-e** (a oficina não usa NF-e) — emissão real pelo provedor **BrasilNFe** (Configurações → Provedor fiscal): NFC-e das peças no Caixa e na tela Notas Fiscais, NFS-e dos serviços, consulta, cancelamento, XML e PDF.
     *Falta:* primeiro teste em homologação com o token real e validação dos valores fiscais padrão com o contador.
 15. ⬜ **Contabilidade / SPED** — arquivo para o contador (formato depende do cliente).
-16. ⬜ **Assinatura digital** — cliente assina o recibo no celular (hoje só há linha de assinatura na impressão).
+16. ✅ **Assinatura digital** — OS → botão *Assinatura*: o cliente assina com o dedo na tela (balcão) ou por link enviado no WhatsApp; guarda nome, data/hora, IP, o conteúdo assinado (itens e total) com código de verificação, avisa se a OS mudou depois, e a assinatura sai na impressão da OS.
 17. ✅ **App instalável (PWA)** — instala no PC e no celular pelo botão "Instalar app" (manifest + service worker).
 18. 🟨 **Notificações em tempo real** — avisos por consulta a cada 30s (orçamento aprovado, diagnóstico pendente, orçamento finalizado).
     *Falta:* outros eventos (OS chegou, agendamento confirmado) e push no navegador/celular.

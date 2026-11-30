@@ -471,3 +471,17 @@ table.data tbody tr:last-child td { border-bottom: 0; }
   border-radius: 999px; padding: 11px 18px; box-shadow: 0 6px 20px rgba(0,0,0,.25);
 }
 @media (max-width: 600px) { .topbar .btn-instalar-app { padding: 6px 9px; font-size: 0; } .topbar .btn-instalar-app i { font-size: 13px; } }
+
+/* Assinatura digital do cliente (OS) */
+.ass-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 20px; }
+.ass-bloco h4 { margin: 0 0 10px; font-size: 14px; }
+.ass-bloco .field { margin-bottom: 10px; }
+.ass-quadro { position: relative; height: 180px; border: 2px dashed var(--border, #cfd5e1); border-radius: 10px; background: #fff; touch-action: none; }
+.ass-quadro canvas { width: 100%; height: 100%; display: block; border-radius: 8px; cursor: crosshair; }
+.ass-quadro span { position: absolute; left: 0; right: 0; bottom: 12px; text-align: center; color: #9aa6bd; font-size: 12px; pointer-events: none; }
+.ass-acoes { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.ass-ok { text-align: center; }
+.ass-ok img { max-width: 100%; max-height: 160px; background: #fff; border: 1px solid var(--border, #e3e7ef); border-radius: 8px; padding: 8px; margin-bottom: 10px; }
+.ass-alerta { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: #fff7ed; color: #9a3412; font-size: 13px; text-align: left; }
+.ass-hash { margin-top: 10px; font-size: 11px; color: var(--text-muted, #6b7385); word-break: break-all; }
+@media (max-width: 760px) { .ass-grid { grid-template-columns: 1fr; } }
