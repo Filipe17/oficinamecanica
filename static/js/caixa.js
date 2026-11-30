@@ -215,6 +215,8 @@ function debounce(fn, ms = 350) {
         <div class="cx-topo__info">
           <span><i class="fa-solid fa-user"></i><b>${st.operador || ""}</b></span>
           <span><i class="fa-solid fa-calendar-days"></i>${new Date().toLocaleDateString("pt-BR")}</span>
+          <button class="btn btn--primary btn--sm btn-instalar-app" id="btn-instalar-app" onclick="AppInstalavel.instalar()" title="Instalar o Caixa neste computador" style="display:none">
+            <i class="fa-solid fa-download"></i> Instalar app</button>
           <button class="btn btn--outline btn--sm" onclick="window.__cx.sair()">
             <i class="fa-solid fa-right-from-bracket"></i> Sair</button>
         </div>

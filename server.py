@@ -286,36 +286,60 @@ def raiz():
     return redirect("/login")
 
 
-@app.route("/manifest.webmanifest")
-def manifest_app():
-    """Manifesto do app (PWA): permite instalar o sistema no PC e no celular."""
+def _nome_empresa():
     try:
         from database.database import query
         linha = query("SELECT valor FROM configuracoes WHERE chave='empresa_nome'", fetchone=True)
-        empresa = (linha or {}).get("valor") or ""
+        return ((linha or {}).get("valor") or "").strip()
     except Exception:
-        empresa = ""
-    nome = f"{empresa} — DevSystem" if empresa else "DevSystem Oficina"
-    dados = {
-        "id": "/",
-        "name": nome,
-        "short_name": empresa[:20] or "DevSystem",
-        "description": "Gestão da oficina: agendamentos, OS, clientes, estoque e financeiro.",
+        return ""
+
+
+def _manifesto(dados, icone):
+    """Monta a resposta do manifesto do app (PWA)."""
+    dados.update({
         "lang": "pt-BR",
-        "start_url": "/",
-        "scope": "/",
         "display": "standalone",
         "background_color": "#ffffff",
-        "theme_color": "#1e40af",
         "icons": [
-            {"src": "/static/img/app-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
-            {"src": "/static/img/app-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
+            {"src": f"/static/img/{icone}-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+            {"src": f"/static/img/{icone}-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
         ],
-    }
+    })
     resp = jsonify(dados)
     resp.headers["Content-Type"] = "application/manifest+json"
     resp.headers["Cache-Control"] = "no-cache"
     return resp
+
+
+@app.route("/manifest.webmanifest")
+def manifest_app():
+    """Manifesto do sistema: permite instalar no PC e no celular."""
+    empresa = _nome_empresa()
+    return _manifesto({
+        "id": "/",
+        "name": f"{empresa} — DevSystem" if empresa else "DevSystem Oficina",
+        "short_name": empresa[:20] or "DevSystem",
+        "description": "Gestão da oficina: agendamentos, OS, clientes, estoque e financeiro.",
+        "start_url": "/",
+        "scope": "/",
+        "theme_color": "#1e40af",
+    }, "app-icon")
+
+
+@app.route("/caixa.webmanifest")
+def manifest_caixa():
+    """Manifesto do Caixa: app separado, com nome e ícone próprios."""
+    empresa = _nome_empresa()
+    return _manifesto({
+        "id": "/caixa",
+        "name": f"Caixa — {empresa}" if empresa else "Caixa — DevSystem",
+        "short_name": "Caixa",
+        "description": "Sistema de Caixa: recebimentos, pagamentos e movimentações.",
+        "start_url": "/caixa",
+        "scope": "/caixa",
+        "theme_color": "#047857",
+    }, "app-icon-caixa")
 
 
 @app.route("/sw.js")
