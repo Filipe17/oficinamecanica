@@ -332,7 +332,7 @@ def manifest_app():
     """Manifesto do sistema: permite instalar no PC e no celular."""
     empresa = _nome_empresa()
     return _manifesto({
-        "id": "/",
+        "id": SISTEMA + "/",   # id novo: o app antigo (escopo "/") fica separado e pode ser removido
         "name": f"{empresa} — DevSystem" if empresa else "DevSystem Oficina",
         "short_name": empresa[:20] or "DevSystem",
         "description": "Gestão da oficina: agendamentos, OS, clientes, estoque e financeiro.",
