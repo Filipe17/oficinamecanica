@@ -286,6 +286,48 @@ def raiz():
     return redirect("/login")
 
 
+@app.route("/manifest.webmanifest")
+def manifest_app():
+    """Manifesto do app (PWA): permite instalar o sistema no PC e no celular."""
+    try:
+        from database.database import query
+        linha = query("SELECT valor FROM configuracoes WHERE chave='empresa_nome'", fetchone=True)
+        empresa = (linha or {}).get("valor") or ""
+    except Exception:
+        empresa = ""
+    nome = f"{empresa} — DevSystem" if empresa else "DevSystem Oficina"
+    dados = {
+        "id": "/",
+        "name": nome,
+        "short_name": empresa[:20] or "DevSystem",
+        "description": "Gestão da oficina: agendamentos, OS, clientes, estoque e financeiro.",
+        "lang": "pt-BR",
+        "start_url": "/",
+        "scope": "/",
+        "display": "standalone",
+        "background_color": "#ffffff",
+        "theme_color": "#1e40af",
+        "icons": [
+            {"src": "/static/img/app-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+            {"src": "/static/img/app-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
+        ],
+    }
+    resp = jsonify(dados)
+    resp.headers["Content-Type"] = "application/manifest+json"
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
+@app.route("/sw.js")
+def service_worker():
+    """Service worker na raiz para valer em todas as páginas do sistema."""
+    resp = send_from_directory(os.path.join(STATIC_DIR, "js"), "sw.js")
+    resp.headers["Content-Type"] = "application/javascript"
+    resp.headers["Cache-Control"] = "no-cache"
+    resp.headers["Service-Worker-Allowed"] = "/"
+    return resp
+
+
 @app.route("/<pagina>")
 def pagina(pagina):
     """

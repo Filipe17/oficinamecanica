@@ -38,7 +38,7 @@
     *Falta:* primeiro teste em homologação com o token real e validação dos valores fiscais padrão com o contador.
 15. ⬜ **Contabilidade / SPED** — arquivo para o contador (formato depende do cliente).
 16. ⬜ **Assinatura digital** — cliente assina o recibo no celular (hoje só há linha de assinatura na impressão).
-17. ⬜ **App mobile (PWA)** — instalar no celular do mecânico (falta manifest e service worker).
+17. ✅ **App instalável (PWA)** — instala no PC e no celular pelo botão "Instalar app" (manifest + service worker).
 18. 🟨 **Notificações em tempo real** — avisos por consulta a cada 30s (orçamento aprovado, diagnóstico pendente, orçamento finalizado).
     *Falta:* outros eventos (OS chegou, agendamento confirmado) e push no navegador/celular.
 19. ⬜ **Controle de filiais** — painel consolidado (quando tiver cliente com filiais).

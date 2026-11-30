@@ -479,6 +479,9 @@ const Layout = {
               <i class="fa-solid fa-stethoscope" style="color:#ef4444"></i>
               <span id="notif-diag-badge" style="position:absolute;top:2px;right:2px;width:10px;height:10px;background:#ef4444;border-radius:50%;animation:piscar 1s infinite"></span>
             </button>` : ""}
+            <button class="btn btn--primary btn--sm btn-instalar-app" id="btn-instalar-app" onclick="AppInstalavel.instalar()" title="Instalar o sistema neste computador" style="display:none">
+              <i class="fa-solid fa-download"></i> Instalar app
+            </button>
             <button class="icon-btn" id="btn-tema" onclick="Tema.alternar()" title="Alternar tema">
               <i class="fa-solid ${temaEscuro ? "fa-sun" : "fa-moon"}"></i>
             </button>
@@ -764,3 +767,91 @@ window.OSSync = {
   });
   window.addEventListener("focus", () => recarregar(true));
 })();
+
+/* ---------------------- App instalável (PWA) ----------------------
+   Liga o manifesto e o service worker em todas as páginas e mostra o
+   botão "Instalar app" quando o navegador permite instalar. */
+const AppInstalavel = {
+  _aviso: null,
+
+  instalado() {
+    return window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  },
+
+  _ios() { return /iphone|ipad|ipod/i.test(navigator.userAgent); },
+
+  // Mostra/esconde o botão: na barra do topo ou, sem ela (login), flutuante.
+  atualizar() {
+    const mostrar = !this.instalado() && (this._aviso || this._ios());
+    let btn = document.getElementById("btn-instalar-app");
+    if (!btn && mostrar && !document.querySelector(".topbar")) {
+      btn = document.createElement("button");
+      btn.id = "btn-instalar-app";
+      btn.type = "button";
+      btn.className = "btn btn--primary btn-instalar-app btn-instalar-app--flutuante";
+      btn.innerHTML = '<i class="fa-solid fa-download"></i> Instalar app';
+      btn.onclick = () => AppInstalavel.instalar();
+      document.body.appendChild(btn);
+    }
+    if (btn) btn.style.display = mostrar ? "" : "none";
+  },
+
+  async instalar() {
+    if (this._aviso) {
+      const aviso = this._aviso;
+      this._aviso = null;
+      aviso.prompt();
+      try { await aviso.userChoice; } catch (_) {}
+      this.atualizar();
+      return;
+    }
+    const msg = this._ios()
+      ? 'No iPhone/iPad: toque em <b>Compartilhar</b> e escolha <b>"Adicionar à Tela de Início"</b>.'
+      : 'Abra o menu do navegador (<b>⋮</b> ou <b>⋯</b>) e escolha <b>"Instalar app"</b> ou <b>"Instalar DevSystem"</b>.';
+    if (window.Modal) Modal.abrir("Instalar o sistema", `<p>${msg}</p>`,
+      `<button class="btn btn--primary" onclick="Modal.fechar()">Entendi</button>`);
+    else alert(msg.replace(/<[^>]+>/g, ""));
+  },
+
+  iniciar() {
+    const head = document.head;
+    const tag = (nome, attrs) => {
+      const el = document.createElement(nome);
+      Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, v));
+      head.appendChild(el);
+    };
+    if (!head.querySelector('link[rel="manifest"]')) tag("link", { rel: "manifest", href: "/manifest.webmanifest" });
+    if (!head.querySelector('meta[name="theme-color"]')) tag("meta", { name: "theme-color", content: "#1e40af" });
+    if (!head.querySelector('link[rel="icon"]')) tag("link", { rel: "icon", type: "image/png", href: "/static/img/app-icon-192.png" });
+    tag("link", { rel: "apple-touch-icon", href: "/static/img/app-icon-180.png" });
+    tag("meta", { name: "apple-mobile-web-app-capable", content: "yes" });
+    tag("meta", { name: "apple-mobile-web-app-title", content: "DevSystem" });
+
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
+      });
+    }
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      this._aviso = e;
+      this.atualizar();
+    });
+    window.addEventListener("appinstalled", () => {
+      this._aviso = null;
+      this.atualizar();
+      if (typeof toast === "function") toast("Sistema instalado! Abra pelo ícone na área de trabalho.");
+    });
+    document.addEventListener("DOMContentLoaded", () => this.atualizar());
+  },
+};
+window.AppInstalavel = AppInstalavel;
+AppInstalavel.iniciar();
+
+// Depois que a barra do topo é montada, decide se o botão aparece.
+const _iniciarComInstalar = Layout.iniciar.bind(Layout);
+Layout.iniciar = async function (...args) {
+  const r = await _iniciarComInstalar(...args);
+  AppInstalavel.atualizar();
+  return r;
+};
