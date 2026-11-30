@@ -1,6 +1,7 @@
 /* =======================================================================
-   notas_fiscais.js — Emissão de NF-e (peças) e NFS-e (serviços) por OS.
-   A nota nasce da OS finalizada. Cada OS pode ter uma NF-e e/ou uma NFS-e.
+   notas_fiscais.js — Emissão de NFC-e (cupom fiscal das peças) e NFS-e
+   (serviços). A oficina não emite NF-e. A nota nasce do orçamento
+   finalizado; cada um pode ter uma NFC-e e/ou uma NFS-e.
    ======================================================================= */
 (async () => {
   await Layout.iniciar("notas_fiscais", "Notas Fiscais");
@@ -30,7 +31,7 @@
     <div class="page-head">
       <div><h1>Notas Fiscais</h1><p>${brasilnfe
         ? "Emita NFC-e (cupom fiscal das peças) e NFS-e (serviços) pela BrasilNFe a partir dos orçamentos finalizados"
-        : "Emita NF-e (peças) e NFS-e (serviços) a partir das OS finalizadas"}</p></div>
+        : "Emita NFC-e (cupom fiscal das peças) e NFS-e (serviços) a partir dos orçamentos finalizados"}</p></div>
     </div>
 
     <div class="card" style="margin-bottom:16px"><div class="card__body">
@@ -108,10 +109,8 @@
           const notasHtml = notas.length ? notas.map(badge).join(" ") : `<small class="text-muted">—</small>`;
           const numero = (o.numero || String(o.id)).replace(/^[A-Z]+-/, "");
           const acoes = soLeitura ? "" : `
-            ${brasilnfe ? `<button class="btn btn--ghost btn--sm" onclick="window.__nf.emitir(${o.id}, 'nfce')" ${temNfe ? "disabled" : ""}
-              title="Cupom fiscal das peças"><i class="fa-solid fa-receipt"></i> NFC-e</button>` : ""}
-            <button class="btn btn--ghost btn--sm" onclick="window.__nf.emitir(${o.id}, 'nfe')" ${temNfe ? "disabled" : ""}>
-              <i class="fa-solid fa-box"></i> NF-e</button>
+            <button class="btn btn--ghost btn--sm" onclick="window.__nf.emitir(${o.id}, 'nfce')" ${temNfe ? "disabled" : ""}
+              title="Cupom fiscal das peças"><i class="fa-solid fa-receipt"></i> NFC-e</button>
             <button class="btn btn--ghost btn--sm" onclick="window.__nf.emitir(${o.id}, 'nfse')" ${temNfse ? "disabled" : ""}>
               <i class="fa-solid fa-screwdriver-wrench"></i> NFS-e</button>`;
           return `<tr>
@@ -155,7 +154,7 @@
     async cancelar(nid, rotulo) {
       const just = prompt(`Cancelar ${rotulo}? Informe a justificativa (mínimo 15 caracteres).
 ` +
-                          "NFC-e só pode ser cancelada até 30 minutos após a emissão; NF-e até 24 horas.");
+                          "NFC-e só pode ser cancelada até 30 minutos após a emissão.");
       if (just === null) return;
       if (just.trim().length < 15) { toast("A justificativa precisa ter pelo menos 15 caracteres", "warning"); return; }
       try {

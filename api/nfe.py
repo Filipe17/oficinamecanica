@@ -58,6 +58,8 @@ def emitir_documento(oid, tipo, cpf_cnpj=None, usuario_id=None):
     Retorna (nota_id, resultado) ou lança brasilnfe.ErroBrasilNFe.
     """
     from api import brasilnfe
+    if tipo == "nfe":
+        raise brasilnfe.ErroBrasilNFe("A oficina emite só NFC-e (cupom fiscal das peças) e NFS-e (serviços)")
     if tipo not in ROTULO_TIPO:
         raise brasilnfe.ErroBrasilNFe("Tipo de nota inválido")
     # Mesma mercadoria não pode sair em duas notas (NFC-e e NF-e são excludentes)
@@ -159,13 +161,13 @@ def emitir():
         return jsonify({"erro": "Módulo Nota Fiscal desabilitado"}), 403
     """
     Emite a nota de uma OS pela BrasilNFe.
-    Body: { "os_id": N, "tipo": "nfce" | "nfe" | "nfse", "cpf_cnpj": opcional }.
+    Body: { "os_id": N, "tipo": "nfce" | "nfse", "cpf_cnpj": opcional }.
     """
     d = request.get_json(force=True)
     oid = d.get("os_id")
     tipo = (d.get("tipo") or "").lower()
 
-    # Provedor BrasilNFe: emissão real (NFC-e, NF-e ou NFS-e)
+    # Provedor BrasilNFe: emissão real (NFC-e ou NFS-e)
     from api import brasilnfe
     if brasilnfe.ativo():
         try:

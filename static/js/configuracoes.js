@@ -316,7 +316,7 @@
             Ideal para quem usa outro sistema de caixa/fiscal em paralelo.
           </p>
         </div>
-        <div class="field col-2"><label>Módulo Nota Fiscal (NF-e)</label>
+        <div class="field col-2"><label>Módulo Notas Fiscais (NFC-e e NFS-e)</label>
           <select name="modulo_nfe">
             <option value="habilitado" ${(c.modulo_nfe||"habilitado")==="habilitado"?"selected":""}>
               Habilitado — exibe o menu Notas Fiscais

@@ -34,7 +34,7 @@
 
 13. 🟨 **Boletos** — módulo pronto e agnóstico de provedor (gera boleto a partir da conta a receber, baixa via webhook).
     *Falta:* adaptador real do provedor escolhido (Asaas, Efí, Cora, banco…); hoje roda simulado.
-14. 🟨 **NFC-e / NF-e / NFS-e** — emissão real pelo provedor **BrasilNFe** (Configurações → Provedor fiscal): NFC-e das peças no Caixa e na tela Notas Fiscais, NFS-e dos serviços, consulta, cancelamento, XML e PDF.
+14. 🟨 **NFC-e / NFS-e** (a oficina não usa NF-e) — emissão real pelo provedor **BrasilNFe** (Configurações → Provedor fiscal): NFC-e das peças no Caixa e na tela Notas Fiscais, NFS-e dos serviços, consulta, cancelamento, XML e PDF.
     *Falta:* primeiro teste em homologação com o token real e validação dos valores fiscais padrão com o contador.
 15. ⬜ **Contabilidade / SPED** — arquivo para o contador (formato depende do cliente).
 16. ⬜ **Assinatura digital** — cliente assina o recibo no celular (hoje só há linha de assinatura na impressão).
