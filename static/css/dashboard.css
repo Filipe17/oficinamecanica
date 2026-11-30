@@ -98,6 +98,8 @@ a.dash-kpi:hover { border-color: var(--primary); }
 .dash-tab tbody tr:last-child td { border-bottom: 0; }
 .dash-pill { font-size: 11px; font-weight: 600; padding: 2px 10px; border-radius: 999px; }
 .dash-pill--ok { background: var(--success-soft); color: var(--success); }
+.dash-pill--info { background: var(--info-soft); color: var(--info); }
+.dash-pill--falta { background: var(--danger-soft); color: var(--danger); }
 .dash-pill--neutro { background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); }
 
 /* ---- Esqueleto de carregamento ---- */

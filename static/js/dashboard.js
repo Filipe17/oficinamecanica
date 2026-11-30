@@ -7,7 +7,7 @@
      2. Financeiro e oficina (5 indicadores)
      3. Precisa de atenção (atrasos, estoque crítico, garantias, aniversários)
      4. Gráficos (fluxo de caixa, faturamento, OS por status, serviços)
-     5. Próximos agendamentos (tabela)
+     5. Agendamentos do período (tabela)
    Dados: /api/dashboard (uma chamada), /api/garantias/vencendo e
    /api/clientes/aniversariantes. Atualiza sozinho via window.__recarregar.
    ======================================================================= */
@@ -29,7 +29,9 @@
   };
   const STATUS_AG = {
     agendado: ["Agendado", "dash-pill--neutro"],
-    confirmado: ["Confirmado", "dash-pill--ok"],
+    confirmado: ["Confirmado", "dash-pill--info"],
+    compareceu: ["Compareceu", "dash-pill--ok"],
+    faltou: ["Faltou", "dash-pill--falta"],
   };
 
   // ---- Casca da página ----
@@ -81,7 +83,7 @@
     </section>
 
     <section class="dash-card dash-tabela">
-      <div class="dash-card__head">Próximos agendamentos
+      <div class="dash-card__head">Agendamentos do período
         <a href="/agendamentos" class="btn btn--sm btn--ghost">Ver agenda</a>
       </div>
       <div id="dash-proximos">${skel(1)}</div>
@@ -330,11 +332,11 @@
   new MutationObserver(() => { if (ultimo) renderGraficos(ultimo); })
     .observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
-  // ---- 5. Próximos agendamentos ----
+  // ---- 5. Agendamentos do período ----
   function renderProximos(lista) {
     const el = document.getElementById("dash-proximos");
     if (!lista.length) {
-      el.innerHTML = `<p class="dash-vazio">Nenhum agendamento marcado. <a href="/agendamentos">Agendar</a></p>`;
+      el.innerHTML = `<p class="dash-vazio">Nenhum agendamento neste período. <a href="/agendamentos">Abrir a agenda</a></p>`;
       return;
     }
     const sexo = { F: "F", M: "M" };

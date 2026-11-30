@@ -318,7 +318,7 @@ def dashboard():
         f"AND substr(COALESCE(o.data, o.criado_em),1,10) BETWEEN ? AND ?{so} "
         "GROUP BY i.descricao ORDER BY COUNT(*) DESC LIMIT 6", per + ao)
 
-    # ---- Próximos agendamentos ----
+    # ---- Agendamentos do período (tabela; mais recentes primeiro) ----
     proximos = query(
         "SELECT a.id, a.data, a.hora, a.status, a.descricao, c.nome AS cliente, c.sexo, "
         "v.modelo AS veiculo_modelo, v.placa AS veiculo_placa, s.descricao AS servico "
@@ -326,8 +326,8 @@ def dashboard():
         "LEFT JOIN clientes c ON c.id=a.cliente_id "
         "LEFT JOIN veiculos v ON v.id=a.veiculo_id "
         "LEFT JOIN servicos s ON s.id=a.servico_id "
-        f"WHERE a.data>=? AND a.status IN ('agendado','confirmado'){sa} "
-        "ORDER BY a.data, a.hora LIMIT 10", (hoje_iso,) + aa)
+        f"WHERE substr(a.data,1,10) BETWEEN ? AND ? AND a.status<>'cancelado'{sa} "
+        "ORDER BY a.data DESC, a.hora DESC LIMIT 50", per + aa)
 
     return jsonify({
         "periodo": {"inicio": i_iso, "fim": f_iso, "dias": dur,
