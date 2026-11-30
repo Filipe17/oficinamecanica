@@ -15,6 +15,7 @@ Assim o resto do sistema escreve SQL sempre com "?".
 """
 
 import os
+import re
 import sqlite3
 from datetime import datetime
 
@@ -78,6 +79,41 @@ def _dict_cursor(conn):
 
 
 # -------------------------------------------------------------------------
+# Carimbo de última atualização (coluna atualizado_em)
+# -------------------------------------------------------------------------
+# Tabelas principais que guardam quando cada registro foi gravado pela última
+# vez. O carimbo é posto aqui, num lugar só, em todo INSERT e UPDATE dessas
+# tabelas — assim nenhuma tela ou rotina esquece de atualizá-lo.
+TABELAS_COM_ATUALIZACAO = ("clientes", "veiculos", "ordens_servico", "financeiro",
+                           "agendamentos", "produtos", "servicos")
+_RE_UPDATE = re.compile(r"^\s*UPDATE\s+(\w+)\s+SET\s+", re.IGNORECASE)
+_RE_INSERT = re.compile(r"^\s*INSERT\s+INTO\s+(\w+)\s*\(", re.IGNORECASE)
+_RE_VALUES = re.compile(r"\bVALUES\s*\(", re.IGNORECASE)
+
+
+def _carimbar_atualizacao(sql, params):
+    """
+    Em INSERT/UPDATE de uma tabela de TABELAS_COM_ATUALIZACAO, acrescenta
+    atualizado_em = agora. Não mexe se o SQL já cita atualizado_em, nem em
+    INSERT sem uma única lista VALUES (...).
+    """
+    if "atualizado_em" in sql.lower():
+        return sql, params
+    m = _RE_UPDATE.match(sql)
+    if m and m.group(1).lower() in TABELAS_COM_ATUALIZACAO:
+        return sql[:m.end()] + "atualizado_em=?, " + sql[m.end():], (now(),) + tuple(params or ())
+    m = _RE_INSERT.match(sql)
+    if m and m.group(1).lower() in TABELAS_COM_ATUALIZACAO:
+        valores = list(_RE_VALUES.finditer(sql))
+        if len(valores) == 1:
+            v = valores[0]
+            sql = sql[:v.end()] + "?, " + sql[v.end():]
+            sql = sql[:m.end()] + "atualizado_em, " + sql[m.end():]
+            return sql, (now(),) + tuple(params or ())
+    return sql, params
+
+
+# -------------------------------------------------------------------------
 # Funções utilitárias de consulta
 # -------------------------------------------------------------------------
 def query(sql, params=(), fetchone=False, commit=False):
@@ -90,6 +126,8 @@ def query(sql, params=(), fetchone=False, commit=False):
     Para INSERT, retorna o ID gerado (lastrowid no SQLite / RETURNING no PG
     quando aplicável) através da chave especial "_lastid".
     """
+    if commit:
+        sql, params = _carimbar_atualizacao(sql, params)
     conn = get_connection()
     try:
         cur = _dict_cursor(conn)
@@ -692,6 +730,14 @@ def _garantir_coluna(tabela, coluna, definicao):
 
 def _migrar_colunas():
     """Migrações leves de schema aplicadas a cada boot (idempotentes)."""
+    # Última atualização: vem primeiro, porque todo INSERT/UPDATE dessas
+    # tabelas já grava a coluna (ver _carimbar_atualizacao). Registros antigos
+    # começam com a data de criação.
+    for tabela in TABELAS_COM_ATUALIZACAO:
+        if not _tem_coluna(tabela, "atualizado_em"):
+            _garantir_coluna(tabela, "atualizado_em", "TEXT")
+            query(f"UPDATE {tabela} SET atualizado_em=criado_em WHERE atualizado_em IS NULL",
+                  commit=True)
     _garantir_coluna("clientes", "numero", "TEXT")
     _garantir_coluna("clientes", "bairro", "TEXT")
     # Campos do orçamento (página dedicada)
