@@ -48,7 +48,7 @@
       </form>
       <div class="dash-atualizacao" title="Atualizado em: última gravação de cliente, veículo, OS, lançamento, agendamento, produto ou serviço. Período: do registro mais antigo ao mais recente.">
         <div class="dash-atualizacao__linha"><span>Atualizado em:</span> <strong id="dash-atualizado">—</strong></div>
-        <div class="dash-atualizacao__linha" title="Data de criação do registro mais antigo e do mais recente"><span>Período:</span> <strong id="dash-periodo-dados">—</strong></div>
+        <div class="dash-atualizacao__linha" title="Data mais antiga e mais recente dos registros: data da OS, vencimento da conta, data do agendamento e da venda"><span>Período:</span> <strong id="dash-periodo-dados">—</strong></div>
       </div>
     </div>
     <form class="dash-filtro dash-filtro--linha" id="dash-filtro2" autocomplete="off">

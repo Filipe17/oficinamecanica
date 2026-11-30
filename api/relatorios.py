@@ -334,11 +334,20 @@ def dashboard():
     carimbos = [query(f"SELECT MAX(atualizado_em) AS m FROM {t}", fetchone=True) for t in TABELAS_COM_ATUALIZACAO]
     atualizado_em = max((str(c["m"]) for c in carimbos if c and c.get("m")), default=None)
 
-    # ---- Período dos dados: menor e maior data de criação nas mesmas tabelas ----
-    criacao = [query(f"SELECT MIN(criado_em) AS mn, MAX(criado_em) AS mx FROM {t}", fetchone=True)
-               for t in TABELAS_COM_ATUALIZACAO]
-    criado_min = min((str(c["mn"]) for c in criacao if c and c.get("mn")), default=None)
-    criado_max = max((str(c["mx"]) for c in criacao if c and c.get("mx")), default=None)
+    # ---- Período dos dados: menor e maior data dos próprios registros ----
+    # (data da OS/orçamento, vencimento da conta, data do agendamento e data
+    # da venda no PDV). Cadastros (clientes, produtos...) não entram.
+    datas_registros = (
+        ("ordens_servico", "COALESCE(data, criado_em)"),
+        ("financeiro", "vencimento"),
+        ("agendamentos", "data"),
+        ("vendas", "criado_em"),
+    )
+    extremos = [query(f"SELECT MIN(substr({col},1,10)) AS mn, MAX(substr({col},1,10)) AS mx "
+                      f"FROM {t} WHERE {col} IS NOT NULL AND {col}<>''", fetchone=True)
+                for t, col in datas_registros]
+    criado_min = min((str(c["mn"]) for c in extremos if c and c.get("mn")), default=None)
+    criado_max = max((str(c["mx"]) for c in extremos if c and c.get("mx")), default=None)
 
     return jsonify({
         "atualizado_em": atualizado_em,
