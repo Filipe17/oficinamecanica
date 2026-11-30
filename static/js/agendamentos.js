@@ -94,7 +94,7 @@
       .forEach((a) => { (grupos[a.data] = grupos[a.data] || []).push(a); });
     return `<div class="card"><div class="card__body">
       <div class="table-wrap"><table class="data">
-        <thead><tr><th>Data</th><th>Hora</th><th>Cliente</th><th>Veículo</th><th>Serviço</th><th>Mecânico</th><th>Status</th><th></th></tr></thead>
+        <thead><tr><th>Data</th><th>Hora</th><th>Cliente</th><th>Veículo</th><th>Serviço</th><th>Mecânico</th><th>Status</th><th>Atualizado em</th><th></th></tr></thead>
         <tbody>${Object.keys(grupos).sort().map((data) => grupos[data].map((a, i) => `<tr>
           <td>${i === 0 ? fmt.data(data) : ""}</td>
           <td>${a.hora || "—"}</td>
@@ -103,6 +103,7 @@
           <td>${a.servico_nome || a.descricao || "—"}</td>
           <td>${a.mecanico_nome || "—"}</td>
           <td>${selStatus(a)}</td>
+          <td>${fmt.celulaAtualizacao(a.atualizado_em)}</td>
           <td class="text-right">${linhaAcoes(a)}</td>
         </tr>`).join("")).join("")}</tbody>
       </table></div>
@@ -184,7 +185,7 @@
         <div class="field col-2"><label>Observação</label><input name="descricao" value="${v("descricao")}" placeholder="Ex: barulho na suspensão"></div>
         ${ed ? `<div class="field col-2"><label>Status</label>
           <select name="status">${Object.entries(STATUS).map(([k, s]) => `<option value="${k}" ${v("status") === k ? "selected" : ""}>${s.txt}</option>`).join("")}</select></div>` : ""}
-      </div>`,
+      </div>${ed ? fmt.linhaAtualizacao(reg.atualizado_em) : ""}`,
       `<button class="btn btn--ghost" onclick="Modal.fechar()">Cancelar</button>
        ${ed && !reg.os_id && reg.status === "compareceu" ? `<button class="btn btn--success" id="ag-gerar-os"><i class="fa-solid fa-screwdriver-wrench"></i> Gerar OS</button>` : ""}
        ${ed && reg.os_id ? `<span class="badge badge--success" style="align-self:center">OS já gerada</span>` : ""}

@@ -386,7 +386,7 @@
       const rotulo = { aberto: "aberto", parcial: "parcial", pago: "pago", atrasado: "atrasado" };
       alvo.innerHTML = `<div class="table-wrap"><table class="data">
         <thead><tr><th>Descrição</th><th>${tipo === "receber" ? "Cliente" : "Fornecedor"}</th>
-          <th>Categoria</th><th>Vencimento</th><th>Valor</th><th>Pago</th><th>Status</th><th></th></tr></thead>
+          <th>Categoria</th><th>Vencimento</th><th>Valor</th><th>Pago</th><th>Status</th><th>Atualizado em</th><th></th></tr></thead>
         <tbody>${lista.map((f) => {
           const temEncargo = num(f.juros) + num(f.multa) > 0;
           const rest = restante(f);
@@ -404,6 +404,7 @@
           <td>${fmt.moeda(f.valor)}${temEncargo ? ` <i class="fa-solid fa-plus-circle" title="+ ${fmt.moeda(num(f.juros)+num(f.multa))} juros/multa"></i>` : ""}</td>
           <td>${num(f.valor_pago) ? fmt.moeda(f.valor_pago) : "-"}${f.status === "parcial" ? ` <small class="muted">(falta ${fmt.moeda(rest)})</small>` : ""}</td>
           <td><span class="badge badge--${tom[f.status] || ""}">${rotulo[f.status] || f.status}</span></td>
+          <td>${fmt.celulaAtualizacao(f.atualizado_em)}</td>
           <td class="text-right">
             ${f.status !== "pago" ? `<button class="icon-btn btn--sm" title="Baixar" onclick="window.__fin.baixar(${f.id})"><i class="fa-solid fa-check-double"></i></button>` : ""}
             ${tipo === "receber" && f.status !== "pago" ? (f.boleto_url
@@ -463,7 +464,7 @@
           <div id="carne-preview" style="margin-top:.75rem;background:var(--bg-alt,#f8f9fa);
             border-radius:8px;padding:.75rem;font-size:.82rem"></div>
         </div>` : ""}
-      </div>`,
+      </div>${ed ? fmt.linhaAtualizacao(reg.atualizado_em) : ""}`,
       `<button class="btn btn--ghost" onclick="Modal.fechar()">Cancelar</button>
        <button class="btn btn--primary" id="fin-salvar"><i class="fa-solid fa-check"></i> Salvar</button>`);
 

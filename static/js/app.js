@@ -283,6 +283,21 @@ const fmt = {
     const d = new Date(v.replace(" ", "T"));
     return isNaN(d) ? v : d.toLocaleString("pt-BR");
   },
+  // Data/hora da última alteração (coluna atualizado_em): "30/11/2026 16:10"
+  atualizacao(v) {
+    const m = String(v || "").match(/(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+    return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}` : "—";
+  },
+  // Célula da coluna "Atualizado em" nas listagens
+  celulaAtualizacao(v) {
+    return v ? `<span class="cel-atualizado" title="Última alteração deste registro">${this.atualizacao(v)}</span>` : `<span class="cel-atualizado">—</span>`;
+  },
+  // Linha "Última alteração" no rodapé dos formulários
+  linhaAtualizacao(v) {
+    if (!v) return "";
+    const [d, h] = this.atualizacao(v).split(" ");
+    return `<div class="ultima-alteracao"><i class="fa-regular fa-clock"></i> Última alteração: ${d} às ${h}</div>`;
+  },
 };
 
 /* ---------------------- Menu lateral (definição única) ---------------------- */

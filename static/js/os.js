@@ -140,7 +140,7 @@
       // No orçamento o cabeçalho é "ID" e mostra só o número (sem o prefixo "OS-"/"ORC-").
       const semPrefixo = (n) => (n && n.includes("-")) ? n.slice(n.indexOf("-") + 1) : (n || "-");
       alvo.innerHTML = `<div class="table-wrap"><table class="data">
-        <thead><tr><th>ID</th><th>Cliente</th><th>Veículo</th><th>Status</th><th>Mecânico</th><th></th></tr></thead>
+        <thead><tr><th>ID</th><th>Cliente</th><th>Veículo</th><th>Status</th><th>Mecânico</th><th>Atualizado em</th><th></th></tr></thead>
         <tbody>${lista.map((o) => `<tr>
           <td><b>${EH_ORC ? semPrefixo(o.numero) : (o.numero || "-")}</b></td>
           <td>${o.cliente_nome || "-"}</td>
@@ -150,6 +150,7 @@
             ${o.os_origem_id ? `<span class="badge" style="background:#f59e0b20;color:#f59e0b;margin-left:4px;font-size:.7rem">retorno</span>` : ""}
           </td>
           <td>${o.mecanico_nome || "-"}${!EH_ORC && o.retirada_avisada_em && o.status === "finalizada_mecanico" ? `<div style="font-size:.72rem;color:#16a34a;margin-top:2px"><i class="fa-solid fa-check"></i> cliente avisado</div>` : ""}</td>
+          <td>${fmt.celulaAtualizacao(o.atualizado_em)}</td>
           <td class="text-right">
             ${!EH_ORC && !isMecanico && o.status === "finalizada_mecanico"
               ? `<button class="icon-btn btn--sm" style="color:#16a34a" title="${o.retirada_avisada_em ? "Cliente avisado em " + fmtDataHora(o.retirada_avisada_em) + " — avisar de novo" : "Avisar cliente que o veículo está pronto"}" onclick="window.__os.avisarRetirada(${o.id})"><i class="fa-brands fa-whatsapp"></i></button>`
@@ -331,6 +332,7 @@
           <div class="os-total__valor">Total: <b id="os-total-val">${fmt.moeda(ed ? o.total : 0)}</b></div>
         </div>
       </div>` : ""}
+      ${ed ? fmt.linhaAtualizacao(o.atualizado_em) : ""}
     `, `
       <button class="btn btn--ghost" onclick="Modal.fechar()">${soLeitura ? "Fechar" : "Cancelar"}</button>
       ${ed ? `<button class="btn btn--ghost" onclick="window.__os.imprimir(${o.id})"><i class="fa-solid fa-print"></i> Imprimir</button>` : ""}
@@ -1590,7 +1592,7 @@
       const semPrefixo = (n) => (n && n.includes("-")) ? n.slice(n.indexOf("-") + 1) : (n || "-");
       if (viewAtual === "kanban" || document.getElementById("modal-atual")) return; // mudou durante a busca
       alvo.innerHTML = `<div class="table-wrap"><table class="data">
-        <thead><tr><th>ID</th><th>Cliente</th><th>Veículo</th><th>Status</th><th>Mecânico</th><th></th></tr></thead>
+        <thead><tr><th>ID</th><th>Cliente</th><th>Veículo</th><th>Status</th><th>Mecânico</th><th>Atualizado em</th><th></th></tr></thead>
         <tbody>${lista.map((o) => `<tr>
           <td><b>${EH_ORC ? semPrefixo(o.numero) : (o.numero || "-")}</b></td>
           <td>${o.cliente_nome || "-"}</td>
@@ -1600,6 +1602,7 @@
             ${o.os_origem_id ? `<span class="badge" style="background:#f59e0b20;color:#f59e0b;margin-left:4px;font-size:.7rem">retorno</span>` : ""}
           </td>
           <td>${o.mecanico_nome || "-"}${!EH_ORC && o.retirada_avisada_em && o.status === "finalizada_mecanico" ? `<div style="font-size:.72rem;color:#16a34a;margin-top:2px"><i class="fa-solid fa-check"></i> cliente avisado</div>` : ""}</td>
+          <td>${fmt.celulaAtualizacao(o.atualizado_em)}</td>
           <td class="text-right">
             ${!EH_ORC && !isMecanico && o.status === "finalizada_mecanico"
               ? `<button class="icon-btn btn--sm" style="color:#16a34a" title="${o.retirada_avisada_em ? "Cliente avisado em " + fmtDataHora(o.retirada_avisada_em) + " — avisar de novo" : "Avisar cliente que o veículo está pronto"}" onclick="window.__os.avisarRetirada(${o.id})"><i class="fa-brands fa-whatsapp"></i></button>`

@@ -85,7 +85,7 @@
     function _renderLista(dados) {
       document.getElementById("orc-view").innerHTML = `
         <div class="table-wrap"><table class="data">
-          <thead><tr><th>ID</th><th>Cliente</th><th>Veículo</th><th>Data</th><th>Total</th><th>Status</th><th></th></tr></thead>
+          <thead><tr><th>ID</th><th>Cliente</th><th>Veículo</th><th>Data</th><th>Total</th><th>Status</th><th>Atualizado em</th><th></th></tr></thead>
           <tbody>
             ${dados.length ? dados.map((o) => `<tr>
               <td><b>${(o.numero && o.numero.includes("-")) ? o.numero.slice(o.numero.indexOf("-") + 1) : (o.numero || "-")}</b></td>
@@ -94,10 +94,11 @@
               <td>${fmt.data(o.data || o.criado_em)}</td>
               <td>${money(o.total)}</td>
               <td>${badgeStatus(o.status)}</td>
+              <td>${fmt.celulaAtualizacao(o.atualizado_em)}</td>
               <td class="text-right">
                 <button class="icon-btn btn--sm" title="Abrir" onclick="window.__orc.abrir(${o.id})"><i class="fa-solid fa-eye"></i></button>
                 ${soLeitura ? "" : `<button class="icon-btn btn--sm" title="Excluir" onclick="window.__orc.excluir(${o.id})"><i class="fa-solid fa-trash"></i></button>`}
-              </td></tr>`).join("") : `<tr><td colspan="7" class="text-center text-muted" style="padding:30px">Nenhum orçamento ainda.</td></tr>`}
+              </td></tr>`).join("") : `<tr><td colspan="8" class="text-center text-muted" style="padding:30px">Nenhum orçamento ainda.</td></tr>`}
           </tbody>
         </table></div>`;
     }
@@ -264,6 +265,7 @@
         <div class="orc-topbar">
           <button class="orc-voltar" id="orc-voltar"><i class="fa-solid fa-arrow-left"></i></button>
           <h1>Orçamento</h1>
+          ${editando?.atualizado_em ? `<span class="ultima-alteracao ultima-alteracao--topo">${fmt.linhaAtualizacao(editando.atualizado_em).replace(/<\/?div[^>]*>/g, "")}</span>` : ""}
           <div class="orc-topbar__acoes">
             ${editando && !jaFinalizado ? `<button class="btn btn--ghost" id="orc-imprimir"><i class="fa-solid fa-print"></i> Imprimir</button>
             <button class="btn btn--ghost" id="orc-pdf"><i class="fa-solid fa-file-pdf"></i> Gerar PDF</button>` : ""}

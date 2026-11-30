@@ -47,4 +47,10 @@
 
 ---
 
+## ✅ Extras já entregues
+
+- **Data da última alteração** — coluna *Atualizado em* nas listagens (clientes, veículos, produtos, serviços, OS, orçamentos e financeiro) e linha *Última alteração* nos formulários (inclui agendamentos), preenchida automaticamente pelo banco.
+
+---
+
 *Todas as melhorias são implementáveis no sistema atual sem mudança de arquitetura.*

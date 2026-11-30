@@ -494,3 +494,9 @@ table.data tbody tr:last-child td { border-bottom: 0; }
 .push-status { padding: 10px 12px; border-radius: 8px; background: var(--surface-2, #f1f4f9); font-weight: 600; }
 .push-status--on { background: #ecfdf5; color: #047857; }
 .push-aviso { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: #fff7ed; color: #9a3412; font-size: 13px; line-height: 1.5; }
+
+/* Data da última alteração (coluna atualizado_em) */
+.cel-atualizado { font-size: 12px; color: var(--text-muted, #6b7385); white-space: nowrap; }
+.ultima-alteracao { margin-top: 14px; font-size: 12px; color: var(--text-muted, #6b7385); }
+.ultima-alteracao i { margin-right: 4px; }
+.ultima-alteracao--topo { margin-top: 0; align-self: center; }

@@ -140,12 +140,15 @@ class Crud {
       document.getElementById("crud-paginacao").innerHTML = "";
       return;
     }
-    const cabecalho = this.cfg.colunas.map((c) => `<th>${c.titulo}</th>`).join("") + "<th></th>";
+    // Coluna "Atualizado em" automática quando a tabela tem a data da última alteração
+    const comAtualizacao = !this.cfg.semAtualizacao && Object.prototype.hasOwnProperty.call(dados[0], "atualizado_em");
+    const cabecalho = this.cfg.colunas.map((c) => `<th>${c.titulo}</th>`).join("")
+      + (comAtualizacao ? `<th>Atualizado em</th>` : "") + "<th></th>";
     const linhas = dados.map((row) => {
       const celulas = this.cfg.colunas.map((c) => {
         const val = c.render ? c.render(row[c.chave], row) : (row[c.chave] ?? "-");
         return `<td>${val}</td>`;
-      }).join("");
+      }).join("") + (comAtualizacao ? `<td>${fmt.celulaAtualizacao(row.atualizado_em)}</td>` : "");
       return `<tr>
         ${celulas}
         <td class="text-right">
@@ -194,7 +197,7 @@ class Crud {
     const campos = this.cfg.campos.map((f) => this._campoHtml(f, registro)).join("");
     Modal.abrir(
       `${ro ? "Visualizar" : (ed ? "Editar" : "Novo")} — ${this.cfg.singular || this.cfg.titulo}`,
-      `<div class="form-grid" id="crud-form">${campos}</div>`,
+      `<div class="form-grid" id="crud-form">${campos}</div>${ed ? fmt.linhaAtualizacao(registro.atualizado_em) : ""}`,
       ro
         ? `<button class="btn btn--ghost" onclick="Modal.fechar()">Fechar</button>`
         : `<button class="btn btn--ghost" onclick="Modal.fechar()">Cancelar</button>
