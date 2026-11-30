@@ -91,7 +91,7 @@
 
     <section class="dash-card dash-tabela">
       <div class="dash-card__head">Agendamentos do período
-        <a href="/agendamentos" class="btn btn--sm btn--ghost">Ver agenda</a>
+        <a href="/sistema/agendamentos" class="btn btn--sm btn--ghost">Ver agenda</a>
       </div>
       <div id="dash-proximos">${skel(1)}</div>
     </section>
@@ -110,12 +110,12 @@
 
     document.getElementById("dash-ag").innerHTML = `
       <div class="dash-ag__col">
-        <a class="dash-kpi" href="/agendamentos">
+        <a class="dash-kpi" href="/sistema/agendamentos">
           <span class="dash-kpi__rot"><i class="fa-regular fa-calendar"></i> Agendamentos no período</span>
           <span class="dash-kpi__val">${num(ag.total)}</span>
           <span class="dash-kpi__sub">${num(ag.semana)} para os próximos 7 dias</span>
         </a>
-        <a class="dash-kpi" href="/agendamentos">
+        <a class="dash-kpi" href="/sistema/agendamentos">
           <span class="dash-kpi__rot"><i class="fa-solid fa-users"></i> Clientes agendados</span>
           <span class="dash-kpi__val">${num(ag.clientes)}</span>
           <span class="dash-kpi__sub">${media} agendamento por cliente</span>
@@ -161,27 +161,27 @@
     const temAtraso = f.atraso_qtd > 0;
 
     document.getElementById("dash-kpis").innerHTML = `
-      <a class="dash-kpi dash-kpi--hero" href="/financeiro">
+      <a class="dash-kpi dash-kpi--hero" href="/sistema/financeiro">
         <span class="dash-kpi__rot">Receita no período</span>
         <span class="dash-kpi__val">${fmt.moeda(f.receita)}</span>
         ${delta}
       </a>
-      <a class="dash-kpi" href="/financeiro">
+      <a class="dash-kpi" href="/sistema/financeiro">
         <span class="dash-kpi__rot">Lucro no período</span>
         <span class="dash-kpi__val">${fmt.moeda(f.lucro)}</span>
         <span class="dash-kpi__sub">${margem === null ? "Receita menos despesas pagas" : margem + "% da receita"}</span>
       </a>
-      <a class="dash-kpi" href="/financeiro">
+      <a class="dash-kpi" href="/sistema/financeiro">
         <span class="dash-kpi__rot">A receber</span>
         <span class="dash-kpi__val">${fmt.moeda(f.a_receber)}</span>
         <span class="dash-kpi__sub">${num(f.a_receber_qtd)} ${f.a_receber_qtd === 1 ? "conta" : "contas"}</span>
       </a>
-      <a class="dash-kpi" href="/ordem_servico">
+      <a class="dash-kpi" href="/sistema/ordem_servico">
         <span class="dash-kpi__rot">OS em aberto</span>
         <span class="dash-kpi__val">${num(f.os_abertas)}</span>
         <span class="dash-kpi__sub">${num(f.os_aguardando_pecas)} aguardando peça</span>
       </a>
-      <a class="dash-kpi ${temAtraso ? "dash-kpi--alerta" : ""}" href="/cobrancas">
+      <a class="dash-kpi ${temAtraso ? "dash-kpi--alerta" : ""}" href="/sistema/cobrancas">
         <span class="dash-kpi__rot"><i class="fa-solid ${temAtraso ? "fa-triangle-exclamation" : "fa-circle-check"}"></i> Em atraso</span>
         <span class="dash-kpi__val">${fmt.moeda(f.atraso_total)}</span>
         <span class="dash-kpi__sub">${temAtraso ? `${num(f.atraso_qtd)} ${f.atraso_qtd === 1 ? "cobrança" : "cobranças"}` : "Nenhuma cobrança vencida"}</span>
@@ -228,10 +228,10 @@
     });
 
     document.getElementById("dash-atencao").innerHTML =
-      bloco("fa-hand-holding-dollar", "Cobranças em atraso", "/cobrancas", atrasos, "Nenhuma cobrança vencida.") +
-      bloco("fa-box-open", "Estoque crítico", "/estoque", estoque, "Estoque em dia.") +
-      bloco("fa-shield-halved", "Garantias vencendo", "/garantias", gar, "Nenhuma garantia vence em breve.") +
-      bloco("fa-cake-candles", "Aniversariantes", "/clientes", aniv, "Nenhum aniversário nos próximos 7 dias.");
+      bloco("fa-hand-holding-dollar", "Cobranças em atraso", "/sistema/cobrancas", atrasos, "Nenhuma cobrança vencida.") +
+      bloco("fa-box-open", "Estoque crítico", "/sistema/estoque", estoque, "Estoque em dia.") +
+      bloco("fa-shield-halved", "Garantias vencendo", "/sistema/garantias", gar, "Nenhuma garantia vence em breve.") +
+      bloco("fa-cake-candles", "Aniversariantes", "/sistema/clientes", aniv, "Nenhum aniversário nos próximos 7 dias.");
   }
 
   // ---- 4. Gráficos ----
@@ -343,7 +343,7 @@
   function renderProximos(lista) {
     const el = document.getElementById("dash-proximos");
     if (!lista.length) {
-      el.innerHTML = `<p class="dash-vazio">Nenhum agendamento neste período. <a href="/agendamentos">Abrir a agenda</a></p>`;
+      el.innerHTML = `<p class="dash-vazio">Nenhum agendamento neste período. <a href="/sistema/agendamentos">Abrir a agenda</a></p>`;
       return;
     }
     const sexo = { F: "F", M: "M" };

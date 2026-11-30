@@ -564,7 +564,7 @@
           }));
         }
         Modal.fechar();
-        location.href = "/orcamentos";
+        location.href = "/sistema/orcamentos";
       } catch (e) { toast(e.message, "error"); }
     },
     async converter(id) {

@@ -28,7 +28,7 @@
 (async () => {
   try {
     await API.get("/api/me");
-    location.href = "/dashboard";
+    location.href = "/sistema/dashboard";
   } catch (_) {
     /* sem sessão: permanece no login */
   }
@@ -62,7 +62,7 @@ document.getElementById("form-login").addEventListener("submit", async (e) => {
   btn.innerHTML = '<i class="fa-solid fa-spinner spin"></i> Entrando…';
   try {
     await API.post("/api/login", dados);
-    location.href = "/dashboard";
+    location.href = "/sistema/dashboard";
   } catch (err) {
     toast(err.message || "Falha no login", "error");
     btn.disabled = false;

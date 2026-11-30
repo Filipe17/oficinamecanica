@@ -191,7 +191,7 @@ const API = {
     const resp = await fetch(url, opts);
     // Sessão expirada -> volta ao login (exceto na própria tela de login)
     if (resp.status === 401 && !location.pathname.includes("login")) {
-      location.href = "/login";
+      location.href = "/sistema/login";
       return;
     }
     let dados = null;
@@ -352,7 +352,7 @@ const Layout = {
 
   // Retorna a primeira página que o usuário tem permissão de acessar
   _primeiraPaginaPermitida(permissoes, perfil) {
-    if (perfil === "administrador") return "/dashboard";
+    if (perfil === "administrador") return "/sistema/dashboard";
     const candidatos = [
       ["dashboard",     "dashboard"],
       ["ordem_servico", "ordem_servico"],
@@ -367,9 +367,9 @@ const Layout = {
       ["orcamentos",    "orcamentos"],
     ];
     for (const [pagina, modulo] of candidatos) {
-      if ((permissoes[modulo] || 0) > 0) return `/${pagina}`;
+      if ((permissoes[modulo] || 0) > 0) return `/sistema/${pagina}`;
     }
-    return "/login";
+    return "/sistema/login";
   },
 
   // Protege a página, carrega o usuário e injeta sidebar/topbar
@@ -379,7 +379,7 @@ const Layout = {
       this.usuario = r.usuario;
       this.permissoes = r.permissoes || {};
     } catch (_) {
-      location.href = "/login";
+      location.href = "/sistema/login";
       return null;
     }
     try { this.config = await API.get("/api/configuracoes"); } catch (_) { this.config = {}; }
@@ -442,7 +442,7 @@ const Layout = {
       <div class="sidebar__group">
         <div class="sidebar__group-label">${g.grupo}</div>
         ${itens.map((i) => `
-          <a href="/${i.id}" ${i.novaAba ? 'target="_blank" rel="noopener"' : ""} class="sidebar__link ${i.id === ativa ? "active" : ""}">
+          <a href="${i.id === "caixa" ? "/caixa" : "/sistema/" + i.id}" ${i.novaAba ? 'target="_blank" rel="noopener"' : ""} class="sidebar__link ${i.id === ativa ? "active" : ""}">
             <i class="fa-solid ${i.icone}"></i><span>${i.nome}</span>
           </a>`).join("")}
       </div>`;
@@ -529,7 +529,7 @@ const Layout = {
 
   async sair() {
     await API.post("/api/logout");
-    location.href = "/login";
+    location.href = "/sistema/login";
   },
 
   // Atalho: escreve HTML dentro da área de conteúdo
@@ -641,7 +641,7 @@ Layout._abrirOS = async function (id) {
   try { await API.post(`/api/os/${id}/diagnostico-lido`, {}); } catch (_) {}
   Modal.fechar();
   // Navega para a OS — location.assign força reload mesmo na mesma página
-  location.assign(`/ordem_servico?abrir=${id}`);
+  location.assign(`/sistema/ordem_servico?abrir=${id}`);
 };
 
 Layout._iniciarPollingDiag = function () {
@@ -692,7 +692,7 @@ window._abrirOSOrcFin = async function(idx) {
   const btn = document.getElementById("btn-notif-orc-fin");
   if (btn) btn.style.display = window._orcFinPendentes.length ? "inline-flex" : "none";
   Modal.fechar();
-  location.assign(`/ordem_servico?abrir=${o.id}`);
+  location.assign(`/sistema/ordem_servico?abrir=${o.id}`);
 };
 
 Layout._iniciarPollingOrcFin = function () {

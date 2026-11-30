@@ -171,6 +171,18 @@ _MODULO_PAGINA = {
 }
 _SEMPRE_LIBERADO = ("/api/me", "/api/logout", "/api/login", "/api/health", "/", "/login")
 
+# As telas do sistema ficam em /sistema/... e o Caixa em /caixa. Assim cada um
+# vira um app separado ao instalar (PWA): os escopos não se sobrepõem, e o
+# Caixa não abre dentro da janela do sistema.
+SISTEMA = "/sistema"
+
+
+def _sem_prefixo(caminho):
+    """/sistema/clientes -> /clientes (para as regras de acesso das telas)."""
+    if caminho == SISTEMA or caminho.startswith(SISTEMA + "/"):
+        return caminho[len(SISTEMA):] or "/"
+    return caminho
+
 
 def _modulo_os(path, metodo):
     """
@@ -206,22 +218,23 @@ def _controle_acesso():
     perfil = session.get("perfil")
     if not perfil or perfil == "administrador":
         return                       # não logado (rotas tratam) ou admin (tudo)
-    if request.path in _SEMPRE_LIBERADO:
+    caminho = _sem_prefixo(request.path)
+    if caminho in _SEMPRE_LIBERADO:
         return
     # Lista de mecânicos: liberada a qualquer usuário logado (só nomes)
     if request.path == "/api/os/mecanicos":
         return
 
     # A tela de Permissões é exclusiva do administrador.
-    if request.path == "/permissoes" or request.path.startswith("/api/permissoes"):
+    if caminho == "/permissoes" or request.path.startswith("/api/permissoes"):
         if request.path.startswith("/api/"):
             return jsonify({"erro": "Acesso não permitido"}), 403
-        return redirect("/dashboard")
+        return redirect(SISTEMA + "/dashboard")
 
     # A página de Configurações é exclusiva do administrador (a leitura da API
     # de configurações continua liberada, pois o recibo/menu precisam dela).
-    if request.path == "/configuracoes":
-        return redirect("/dashboard")
+    if caminho == "/configuracoes":
+        return redirect(SISTEMA + "/dashboard")
 
     if request.path.startswith("/api/"):
         if request.path == "/api/os" or request.path.startswith("/api/os/"):
@@ -238,7 +251,7 @@ def _controle_acesso():
             return jsonify({"erro": "Você só tem permissão de visualização aqui"}), 403
         return
     else:
-        modulo = _MODULO_PAGINA.get(request.path.strip("/"))
+        modulo = _MODULO_PAGINA.get(caminho.strip("/"))
         if modulo and nivel_de(perfil, modulo) == 0:
             # Redireciona para a primeira página que o perfil pode acessar
             return redirect(_primeira_pagina_permitida())
@@ -256,7 +269,7 @@ def _primeira_pagina_permitida():
     from api.permissoes import nivel_de as _nivel
     perfil = session.get("perfil")
     if not perfil or perfil == "administrador":
-        return "/dashboard"
+        return SISTEMA + "/dashboard"
     # Ordem de preferência: dashboard -> ordem_servico -> clientes -> agendamentos
     # -> produtos -> financeiro -> relatorios
     candidatos = [
@@ -274,16 +287,18 @@ def _primeira_pagina_permitida():
     ]
     for pagina, modulo in candidatos:
         if _nivel(perfil, modulo) > 0:
-            return f"/{pagina}"
-    return "/login"
+            return f"{SISTEMA}/{pagina}"
+    return SISTEMA + "/login"
 
 
 @app.route("/")
+@app.route(SISTEMA)
+@app.route(SISTEMA + "/")
 def raiz():
     # Sem sessão -> login; com sessão -> primeira página permitida
     if session.get("user_id"):
         return redirect(_primeira_pagina_permitida())
-    return redirect("/login")
+    return redirect(SISTEMA + "/login")
 
 
 def _nome_empresa():
@@ -321,8 +336,8 @@ def manifest_app():
         "name": f"{empresa} — DevSystem" if empresa else "DevSystem Oficina",
         "short_name": empresa[:20] or "DevSystem",
         "description": "Gestão da oficina: agendamentos, OS, clientes, estoque e financeiro.",
-        "start_url": "/",
-        "scope": "/",
+        "start_url": SISTEMA + "/",
+        "scope": SISTEMA + "/",
         "theme_color": "#1e40af",
     }, "app-icon")
 
@@ -352,19 +367,38 @@ def service_worker():
     return resp
 
 
-@app.route("/<pagina>")
+@app.route("/caixa")
+def pagina_caixa():
+    """Caixa: app separado, com login próprio (fora de /sistema)."""
+    return send_from_directory(PAGES_DIR, "caixa.html")
+
+
+@app.route(SISTEMA + "/<pagina>")
 def pagina(pagina):
     """
     Serve pages/<pagina>.html. Todas exigem login, exceto a de login.
     O front carrega os dados via fetch() após a página abrir (SPA leve).
     """
+    if pagina == "caixa":
+        return redirect("/caixa")
     arquivo = f"{pagina}.html"
     caminho = os.path.join(PAGES_DIR, arquivo)
     if not os.path.exists(caminho):
         return "Página não encontrada", 404
-    if pagina not in ("login", "caixa") and not session.get("user_id"):
-        return redirect("/login")
+    if pagina != "login" and not session.get("user_id"):
+        return redirect(SISTEMA + "/login")
     return send_from_directory(PAGES_DIR, arquivo)
+
+
+@app.route("/<pagina>")
+def pagina_antiga(pagina):
+    """Endereços antigos (/clientes, /login...) seguem para /sistema/..."""
+    if not os.path.exists(os.path.join(PAGES_DIR, f"{pagina}.html")):
+        return "Página não encontrada", 404
+    destino = f"{SISTEMA}/{pagina}"
+    if request.query_string:
+        destino += "?" + request.query_string.decode("utf-8", "ignore")
+    return redirect(destino)
 
 
 @app.route("/static/<path:caminho>")
