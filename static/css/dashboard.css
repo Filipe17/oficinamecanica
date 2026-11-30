@@ -2,16 +2,29 @@
 .dash-titulo { font-size: 14px; font-weight: 600; color: var(--text); margin: 22px 0 10px; }
 .page-head + .dash-titulo { margin-top: 4px; }
 
-/* ---- Texto de apresentação (topo, mesma caixa dos filtros) ---- */
-.page-head:has(.dash-intro) { align-items: stretch; }
+/* ---- Topo: apresentação | datas (ao meio) | última atualização ---- */
+.page-head:has(.dash-intro) { display: grid; grid-template-columns: minmax(0, auto) 1fr auto; align-items: stretch; gap: 16px; }
 .dash-intro {
-  flex: 1 1 320px; display: flex; flex-direction: column; justify-content: center; gap: 4px;
-  padding: 12px 16px; background: var(--surface);
-  border: 1px solid var(--border); border-radius: var(--radius);
+  justify-self: start; display: flex; flex-direction: column; justify-content: center; gap: 4px; max-width: 400px;
+  padding: 8px 12px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
 }
-.dash-intro p { margin: 0; font-size: 14px; font-weight: 500; color: var(--text); }
-.dash-intro .dash-intro__aviso { font-size: 12px; font-weight: 400; color: var(--warning); }
+.page-head .dash-intro p { margin: 0; font-size: 14px; font-weight: 400; color: var(--text); }
+.page-head .dash-intro p strong { font-weight: 700; }
+.page-head .dash-intro .dash-intro__aviso { font-size: 12px; color: var(--warning); }
 .dash-intro [hidden] { display: none; }
+.page-head .dash-filtro--datas { justify-self: center; flex-wrap: nowrap; align-items: stretch; }
+.dash-filtro--datas label { padding: 8px 12px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.dash-atualizacao { justify-self: end; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 6px;
+  font-size: 12px; color: var(--muted); padding: 8px 12px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.dash-atualizacao strong { font-size: 14px; color: var(--text); font-variant-numeric: tabular-nums; }
+.dash-atualizacao__linha { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+@media (max-width: 1000px) {
+  .page-head:has(.dash-intro) { grid-template-columns: 1fr; align-items: start; }
+  .dash-intro, .dash-filtro--datas, .dash-atualizacao { justify-self: start; align-items: flex-start; }
+}
 
 /* ---- Cartões base ---- */
 .dash-card {

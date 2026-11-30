@@ -329,7 +329,20 @@ def dashboard():
         f"WHERE substr(a.data,1,10) BETWEEN ? AND ? AND a.status<>'cancelado'{sa} "
         "ORDER BY a.data DESC, a.hora DESC LIMIT 50", per + aa)
 
+    # ---- Última atualização dos dados (maior atualizado_em das tabelas principais) ----
+    from database.database import TABELAS_COM_ATUALIZACAO
+    carimbos = [query(f"SELECT MAX(atualizado_em) AS m FROM {t}", fetchone=True) for t in TABELAS_COM_ATUALIZACAO]
+    atualizado_em = max((str(c["m"]) for c in carimbos if c and c.get("m")), default=None)
+
+    # ---- Período dos dados: menor e maior data de criação nas mesmas tabelas ----
+    criacao = [query(f"SELECT MIN(criado_em) AS mn, MAX(criado_em) AS mx FROM {t}", fetchone=True)
+               for t in TABELAS_COM_ATUALIZACAO]
+    criado_min = min((str(c["mn"]) for c in criacao if c and c.get("mn")), default=None)
+    criado_max = max((str(c["mx"]) for c in criacao if c and c.get("mx")), default=None)
+
     return jsonify({
+        "atualizado_em": atualizado_em,
+        "dados_periodo": {"inicio": criado_min, "fim": criado_max},
         "periodo": {"inicio": i_iso, "fim": f_iso, "dias": dur,
                     "anterior_inicio": ant_ini.isoformat(), "anterior_fim": ant_fim.isoformat()},
         "filtro": {"ativo": flt.ativo, "clientes": clientes_filtro,

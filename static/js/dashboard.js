@@ -39,13 +39,17 @@
   Layout.set(`
     <div class="page-head">
       <div class="dash-intro">
-        <p>Este painel apresenta o resultado de Agendamento, Cliente, Financeiro e Oficina</p>
+        <p>Este painel apresenta o resultado de <strong>Agendamento, Cliente, Financeiro e Oficina</strong></p>
         <p class="dash-intro__aviso" id="dash-sub" hidden></p>
       </div>
-      <form class="dash-filtro" id="dash-filtro" autocomplete="off">
-        <label>Data início<input type="date" id="dash-ini" required></label>
-        <label>Data fim<input type="date" id="dash-fim" required></label>
+      <form class="dash-filtro dash-filtro--datas" id="dash-filtro" autocomplete="off">
+        <label>Data inicial<input type="date" id="dash-ini" required></label>
+        <label>Data final<input type="date" id="dash-fim" required></label>
       </form>
+      <div class="dash-atualizacao" title="Atualizado em: última gravação de cliente, veículo, OS, lançamento, agendamento, produto ou serviço. Período: do registro mais antigo ao mais recente.">
+        <div class="dash-atualizacao__linha"><span>Atualizado em:</span> <strong id="dash-atualizado">—</strong></div>
+        <div class="dash-atualizacao__linha" title="Data de criação do registro mais antigo e do mais recente"><span>Período:</span> <strong id="dash-periodo-dados">—</strong></div>
+      </div>
     </div>
     <form class="dash-filtro dash-filtro--linha" id="dash-filtro2" autocomplete="off">
       <label>Cliente<select id="dash-cli"><option value="">Todos os clientes</option></select></label>
@@ -440,6 +444,13 @@
     }
     ultimo = d;
     btnLimpar.hidden = !filtroAtivo();
+    const dt = d.atualizado_em ? new Date(String(d.atualizado_em).replace(" ", "T")) : null;
+    document.getElementById("dash-atualizado").textContent = dt && !isNaN(dt)
+      ? `${dt.toLocaleDateString("pt-BR")} às ${dt.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`
+      : "—";
+    const pd = d.dados_periodo || {};
+    document.getElementById("dash-periodo-dados").textContent =
+      pd.inicio && pd.fim ? `${fmt.data(String(pd.inicio).slice(0, 10))} a ${fmt.data(String(pd.fim).slice(0, 10))}` : "—";
     const aviso = document.getElementById("dash-sub");
     aviso.hidden = !(d.filtro && d.filtro.pdv_excluido);
     aviso.textContent = "Filtrando por veículo, OS ou orçamento: as vendas do PDV não entram nas contas.";
@@ -453,7 +464,7 @@
   async function aplicarFiltro() {
     if (!campoIni.value || !campoFim.value) return;           // data incompleta: espera terminar
     if (campoIni.value > campoFim.value) {
-      toast("A data início não pode ser depois da data fim.", "error");
+      toast("A data inicial não pode ser depois da data final.", "error");
       return;
     }
     try { await carregar(); }
