@@ -308,7 +308,6 @@ const MENU = [
     { id: "financeiro", nome: "Financeiro", icone: "fa-wallet" },
     { id: "cobrancas", nome: "Cobranças", icone: "fa-hand-holding-dollar" },
     { id: "mala_direta", nome: "Mala Direta", icone: "fa-envelope-open-text" },
-    { id: "caixa", nome: "Caixa", icone: "fa-cash-register", novaAba: true },
   ]},
   { grupo: "Sistema", itens: [
     { id: "relatorios", nome: "Relatórios", icone: "fa-chart-column" },
@@ -442,7 +441,7 @@ const Layout = {
       <div class="sidebar__group">
         <div class="sidebar__group-label">${g.grupo}</div>
         ${itens.map((i) => `
-          <a href="${i.id === "caixa" ? "/caixa" : "/sistema/" + i.id}" ${i.novaAba ? 'target="_blank" rel="noopener"' : ""} class="sidebar__link ${i.id === ativa ? "active" : ""}">
+          <a href="/sistema/${i.id}" ${i.novaAba ? 'target="_blank" rel="noopener"' : ""} class="sidebar__link ${i.id === ativa ? "active" : ""}">
             <i class="fa-solid ${i.icone}"></i><span>${i.nome}</span>
           </a>`).join("")}
       </div>`;
