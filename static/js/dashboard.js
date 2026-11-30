@@ -38,7 +38,10 @@
   const skel = (n, cls = "") => Array.from({ length: n }, () => `<div class="dash-skel ${cls}"></div>`).join("");
   Layout.set(`
     <div class="page-head">
-      <div><h1>Visão geral</h1><p id="dash-sub">Agendamentos, clientes, financeiro e oficina</p></div>
+      <div class="dash-intro">
+        <p>Este painel apresenta o resultado de Agendamento, Cliente, Financeiro e Oficina</p>
+        <p class="dash-intro__aviso" id="dash-sub" hidden></p>
+      </div>
       <form class="dash-filtro" id="dash-filtro" autocomplete="off">
         <label>Data início<input type="date" id="dash-ini" required></label>
         <label>Data fim<input type="date" id="dash-fim" required></label>
@@ -437,9 +440,9 @@
     }
     ultimo = d;
     btnLimpar.hidden = !filtroAtivo();
-    document.getElementById("dash-sub").textContent = d.filtro && d.filtro.pdv_excluido
-      ? "Filtrando por veículo, OS ou orçamento: as vendas do PDV não entram nas contas."
-      : "Agendamentos, clientes, financeiro e oficina";
+    const aviso = document.getElementById("dash-sub");
+    aviso.hidden = !(d.filtro && d.filtro.pdv_excluido);
+    aviso.textContent = "Filtrando por veículo, OS ou orçamento: as vendas do PDV não entram nas contas.";
     renderAgendamentos(d.agendamentos, d.sexo);
     renderKpis(d.financeiro, d.periodo);
     renderAtencao(d, gar, aniv);
