@@ -149,6 +149,12 @@
             <option value="0" ${(c.nfse_iss_retido||"0")==="0"?"selected":""}>N&atilde;o</option>
             <option value="1" ${(c.nfse_iss_retido||"")==="1"?"selected":""}>Sim &mdash; ISS retido pelo tomador</option>
           </select></div>
+        <div class="field col-2"><label>Peças na descrição da NFS-e</label>
+          <select name="nfse_info_pecas">
+            <option value="0" ${(c.nfse_info_pecas||"0")!=="1"?"selected":""}>N&atilde;o &mdash; a NFS-e traz s&oacute; os servi&ccedil;os</option>
+            <option value="1" ${c.nfse_info_pecas==="1"?"selected":""}>Sim &mdash; listar as pe&ccedil;as s&oacute; como informa&ccedil;&atilde;o (exig&ecirc;ncia de algumas prefeituras)</option>
+          </select>
+          <small class="text-muted">As pe&ccedil;as n&atilde;o entram no valor nem no ISS da NFS-e: continuam na NFC-e. Confirme com o contador se a sua prefeitura pede.</small></div>
         <div class="field col-2"><p style="font-size:.8rem;color:var(--text-muted);margin:0">
           <i class="fa-solid fa-circle-info"></i>
           O regime tribut&aacute;rio fica nos Dados da empresa acima.
@@ -579,6 +585,7 @@
       nfse_codigo_municipio: val("nfse_codigo_municipio"),
       nfse_codigo_tributacao: val("nfse_codigo_tributacao"),
       nfse_iss_retido: val("nfse_iss_retido"),
+      nfse_info_pecas: val("nfse_info_pecas"),
       boleto_metodo: val("boleto_metodo"),
       boleto_provedor: val("boleto_provedor"),
       boleto_ambiente: val("boleto_ambiente"),

@@ -36,6 +36,7 @@ CHAVES = ["empresa_nome", "empresa_cnpj", "empresa_telefone", "empresa_cep",
           # NFS-e (nota de serviço municipal)
           "nfse_ativo", "nfse_ambiente",
           "nfse_codigo_municipio", "nfse_codigo_tributacao", "nfse_iss_retido",
+          "nfse_info_pecas",   # "1" = lista as peças na descrição da NFS-e (só informativo)
           "boleto_provedor", "boleto_ambiente", "boleto_token", "boleto_metodo",
           "boleto_banco", "boleto_agencia", "boleto_conta", "boleto_convenio",
           "boleto_carteira", "boleto_banco_ambiente", "boleto_banco_credenciais",

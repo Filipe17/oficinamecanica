@@ -74,6 +74,7 @@ def config():
         "municipio_ibge": re.sub(r"\D", "", c.get("nfse_codigo_municipio") or ""),
         "cod_tributacao": (c.get("nfse_codigo_tributacao") or "").strip(),
         "iss_retido": str(c.get("nfse_iss_retido") or "0") == "1",
+        "info_pecas": str(c.get("nfse_info_pecas") or "0") == "1",
     }
 
 
@@ -388,6 +389,21 @@ def montar_nfse(oid, lote):
     veiculo = query("SELECT placa, modelo FROM veiculos WHERE id=?", (o.get("veiculo_id"),), fetchone=True) \
         if o.get("veiculo_id") else None
     descricao = "\n".join(linhas)
+    # Peças só como informação (algumas prefeituras pedem): não entram no valor
+    # nem na base do ISS da NFS-e — continuam tributadas na NFC-e (ICMS).
+    pecas = [i for i in itens if i.get("tipo") != "servico"]
+    if cfg["info_pecas"] and pecas:
+        total_pecas = 0.0
+        linhas_p = []
+        for it in pecas:
+            v = round(float(it.get("subtotal") or 0) - rateio.get(it["id"], 0), 2)
+            total_pecas += v
+            q = float(it.get("quantidade") or 1)
+            linhas_p.append(f"- {it.get('descricao') or 'Peça'}" + (f" ({q:g}x)" if q != 1 else "")
+                            + f" - R$ {v:.2f}".replace(".", ","))
+        descricao += ("\n\nPeças aplicadas (informativo — não compõem o valor do serviço nem a base do ISS; "
+                      "documentadas em nota/cupom fiscal de mercadoria):\n" + "\n".join(linhas_p)
+                      + f"\nTotal das peças: R$ {total_pecas:.2f}".replace(".", ","))
     if veiculo:
         descricao += f"\nVeículo: {veiculo.get('modelo') or ''} placa {veiculo.get('placa') or ''}".rstrip()
     descricao += f"\nRef.: {o.get('numero') or 'OS'}"
