@@ -30,11 +30,11 @@
 
     <div class="card"><div class="card__body">
       <div class="tabs" id="lmb-tabs" style="margin-bottom:1rem">
-        <button class="tab active" data-status="pendente">Pendentes</button>
-        <button class="tab" data-status="enviado">Enviados</button>
-        <button class="tab" data-status="agendado">Agendados</button>
-        <button class="tab" data-status="dispensado">Dispensados</button>
-        <button class="tab" data-status="todos">Todos</button>
+        <button class="tab active" data-status="pendente"><i class="fa-solid fa-bell"></i> Pendentes</button>
+        <button class="tab" data-status="enviado"><i class="fa-solid fa-paper-plane"></i> Enviados</button>
+        <button class="tab" data-status="agendado"><i class="fa-solid fa-calendar-check"></i> Agendados</button>
+        <button class="tab" data-status="dispensado"><i class="fa-solid fa-ban"></i> Dispensados</button>
+        <button class="tab" data-status="todos"><i class="fa-solid fa-list"></i> Todos</button>
       </div>
       <div id="lmb-tabela">
         <div class="loading"><i class="fa-solid fa-spinner spin"></i></div>
