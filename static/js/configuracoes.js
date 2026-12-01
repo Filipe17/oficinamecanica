@@ -345,7 +345,7 @@
         Liga a tela <b>Suporte ao Sistema</b> ao painel da DevSystem: por ela a oficina abre OS de suporte, desenvolvimento,
         financeiro, RH etc. e acompanha as respostas. O endereço e a chave são fornecidos pela DevSystem.
       </p>
-      <div class="form-grid">
+      <div class="form-grid" id="cfg-form-suporte">
         <div class="field"><label>Endereço do suporte</label>
           <input name="suporte_url" value="${c.suporte_url || ""}" placeholder="https://..."></div>
         <div class="field"><label>Chave de integração</label>
@@ -527,7 +527,7 @@
   };
 
   document.getElementById("cfg-salvar").onclick = async () => {
-    const val = (n) => (document.querySelector(`#cfg-form [name="${n}"], #cfg-form-modo [name="${n}"], #cfg-form-fiscal [name="${n}"], #cfg-form-nfce [name="${n}"], #cfg-form-boleto [name="${n}"], #cfg-form-smtp [name="${n}"], #cfg-form-etiqueta [name="${n}"], #cfg-form-nfse [name="${n}"], #cfg-form-provedor [name="${n}"], #cfg-form-backup [name="${n}"]`)?.value || "").trim();
+    const val = (n) => (document.querySelector(`#cfg-form [name="${n}"], #cfg-form-modo [name="${n}"], #cfg-form-fiscal [name="${n}"], #cfg-form-nfce [name="${n}"], #cfg-form-boleto [name="${n}"], #cfg-form-smtp [name="${n}"], #cfg-form-etiqueta [name="${n}"], #cfg-form-nfse [name="${n}"], #cfg-form-provedor [name="${n}"], #cfg-form-backup [name="${n}"], #cfg-form-suporte [name="${n}"]`)?.value || "").trim();
     const dados = {
       empresa_nome: val("empresa_nome"),
       empresa_cnpj: val("empresa_cnpj"),
