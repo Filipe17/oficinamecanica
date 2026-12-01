@@ -525,3 +525,14 @@ table.data tbody tr:last-child td { border-bottom: 0; }
 @media (max-width: 760px) { .nm-cab, .nm-totais { grid-template-columns: 1fr 1fr; } }
 .xml-opcao { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 12px; cursor: pointer; font-size: 13px; }
 .xml-opcao i { color: var(--primary); margin-right: 2px; }
+
+/* Janela no tamanho da tela (ex.: Lançar nota sem XML) */
+.modal-backdrop:has(.modal--tela) { padding: 16px; align-items: stretch; }
+.modal--tela { max-width: 1280px; display: flex; flex-direction: column; max-height: calc(100vh - 32px); }
+.modal--tela .modal__body { flex: 1; max-height: none; padding: 20px 28px; }
+.modal--tela .modal__foot { align-items: center; }
+.modal--tela .nm-cab { grid-template-columns: 2.2fr 1fr .7fr 1fr 2.4fr; }
+.modal--tela .nm-cab .col-2 { grid-column: auto; }
+.nm-rodape-total { margin-right: auto; font-size: 13px; color: var(--text-muted, #6b7385); }
+.nm-rodape-total b { font-size: 18px; color: var(--text, #1b2230); margin-left: 6px; }
+@media (max-width: 900px) { .modal--tela .nm-cab { grid-template-columns: 1fr 1fr; } .modal--tela .nm-cab .col-2 { grid-column: span 2; } }
