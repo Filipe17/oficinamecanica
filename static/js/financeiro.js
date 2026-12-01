@@ -44,8 +44,8 @@
       <button class="btn btn--primary" id="fin-novo"><i class="fa-solid fa-plus"></i> Novo lançamento</button>
     </div>
     <div class="tabs" id="fin-tabs">
-      <button class="tab active" data-tipo="receber">Contas a receber</button>
-      <button class="tab" data-tipo="pagar">Contas a pagar</button>
+      <button class="tab active" data-tipo="receber"><i class="fa-solid fa-hand-holding-dollar"></i> Contas a receber</button>
+      <button class="tab" data-tipo="pagar"><i class="fa-solid fa-file-invoice-dollar"></i> Contas a pagar</button>
       ${["administrador", "gerente", "financeiro"].includes(Layout.usuario?.perfil)
         ? `<button class="tab" data-tipo="projecao"><i class="fa-solid fa-chart-line"></i> Fluxo projetado</button>
            <button class="tab" data-tipo="conciliacao"><i class="fa-solid fa-building-columns"></i> Conciliação</button>` : ""}
