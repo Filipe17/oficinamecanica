@@ -127,10 +127,6 @@
               <button class="btn btn--outline btn--sm" onclick="window.__sugestao.imprimir(${gi})">
                 <i class="fa-solid fa-print"></i> Imprimir
               </button>
-              ${g.fornecedor_id ? `<button class="btn btn--outline btn--sm btn-whats" onclick="window.__sugestao.whats(${gi})"
-                title="${g.whatsapp ? "Abrir conversa no WhatsApp com a lista de itens" : "Cadastre o WhatsApp do fornecedor em Cadastros → Fornecedores"}">
-                <i class="fa-brands fa-whatsapp"></i> WhatsApp
-              </button>` : ""}
               <button class="btn btn--primary btn--sm" onclick="window.__sugestao.cotar(${gi})">
                 <i class="fa-solid fa-paper-plane"></i> Cotar / Email
               </button>
@@ -166,7 +162,6 @@
       _grupos: grupos,
       // O botão "Cotar / Email" é um onclick no HTML: precisa achar a função aqui
       cotar: (gi) => abrirCotacao(gi),
-      whats: (gi) => cotarWhatsApp(grupos[gi]),
       _total_geral: r.total_geral,
       _gerarHtmlPedido(g) {
         const hoje = new Date().toLocaleDateString("pt-BR");
