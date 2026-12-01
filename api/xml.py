@@ -62,8 +62,47 @@ def _parse_nfe(conteudo_xml):
     valor_total = float(
         _texto(infnfe.find("nfe:total/nfe:ICMSTot", NS), "nfe:vNF", "0") or 0)
 
+    ide = infnfe.find("nfe:ide", NS)
+    emissao = (_texto(ide, "nfe:dhEmi") or _texto(ide, "nfe:dEmi"))[:10]
+
+    # Duplicatas (parcelas a pagar) do grupo de cobrança
+    duplicatas = []
+    for dup in infnfe.findall("nfe:cobr/nfe:dup", NS):
+        venc = (_texto(dup, "nfe:dVenc") or "")[:10]
+        valor = float(_texto(dup, "nfe:vDup", "0") or 0)
+        if venc and valor > 0:
+            duplicatas.append({"numero": _texto(dup, "nfe:nDup"), "vencimento": venc, "valor": round(valor, 2)})
+
+    # Forma de pagamento (tPag da NF-e)
+    tpag = _texto(infnfe.find("nfe:pag/nfe:detPag", NS), "nfe:tPag")
+
     return {"chave": chave, "fornecedor": fornecedor, "cnpj": cnpj,
-            "itens": itens, "valor_total": valor_total}
+            "itens": itens, "valor_total": valor_total,
+            "numero": (_texto(ide, "nfe:nNF") or "").lstrip("0") or None,
+            "serie": _texto(ide, "nfe:serie") or None, "emissao": emissao or None,
+            "duplicatas": duplicatas, "tpag": tpag}
+
+
+# Código tPag da NF-e -> forma de pagamento usada no Financeiro
+_FORMA_TPAG = {"01": "dinheiro", "02": "cheque", "03": "cartao", "04": "cartao", "05": "outro",
+               "10": "outro", "11": "outro", "12": "outro", "13": "outro", "15": "boleto",
+               "16": "transferencia", "17": "pix", "18": "transferencia", "19": "outro", "99": "outro"}
+
+
+def _gerar_contas_pagar(fornecedor_id, fornecedor_nome, documento, parcelas, forma):
+    """Cria as contas a pagar (uma por parcela) da nota de compra. Retorna os ids."""
+    import uuid
+    from database.database import now as _now
+    ids, grupo, n = [], str(uuid.uuid4()), len(parcelas)
+    for k, p in enumerate(parcelas, 1):
+        descr = f"{documento} — {fornecedor_nome}" + (f" ({k}/{n})" if n > 1 else "")
+        r = query("INSERT INTO financeiro (tipo, descricao, fornecedor_id, valor, vencimento, "
+                  "forma_pagamento, categoria, status, carne_id, num_parcela, total_parcelas, criado_em) "
+                  "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                  ("pagar", descr, fornecedor_id, p["valor"], p["vencimento"], forma or "boleto",
+                   "Custo - Peças/Mercadorias", "aberto", grupo, k, n, _now()), commit=True)
+        ids.append(r["_lastid"])
+    return ids
 
 
 @xml_bp.route("/api/xml/importar", methods=["POST"])
@@ -90,22 +129,36 @@ def importar():
 
     # Evita duplicidade pela chave de acesso
     if dados["chave"]:
-        ja = query("SELECT id FROM xml_importacoes WHERE chave=?",
+        ja = query("SELECT id, origem FROM xml_importacoes WHERE chave=?",
                    (dados["chave"],), fetchone=True)
         if ja:
+            if ja.get("origem") == "manual":
+                return jsonify({"erro": "Esta nota já foi lançada manualmente (sem XML)"}), 409
             return jsonify({"erro": "Esta nota já foi importada"}), 409
 
-    # Garante que o fornecedor existe
+    # Garante que o fornecedor existe (procura pelo CNPJ e depois pelo nome)
     fornecedor_id = None
-    if dados["fornecedor"]:
-        f = query("SELECT id FROM fornecedores WHERE nome=?",
-                  (dados["fornecedor"],), fetchone=True)
+    if dados["cnpj"] or dados["fornecedor"]:
+        f = None
+        if dados["cnpj"]:
+            f = query("SELECT id FROM fornecedores WHERE REPLACE(REPLACE(REPLACE(cnpj,'.',''),'/',''),'-','')=?",
+                      (dados["cnpj"],), fetchone=True)
+        if not f and dados["fornecedor"]:
+            f = query("SELECT id FROM fornecedores WHERE nome=?",
+                      (dados["fornecedor"],), fetchone=True)
         if f:
             fornecedor_id = f["id"]
         else:
             r = query("INSERT INTO fornecedores (nome, cnpj, criado_em) VALUES (?,?,?)",
                       (dados["fornecedor"], dados["cnpj"], now()), commit=True)
             fornecedor_id = r["_lastid"]
+
+    # A mesma nota (fornecedor + número + série) já lançada à mão não entra de novo
+    if fornecedor_id and dados["numero"]:
+        ja = query("SELECT id FROM xml_importacoes WHERE fornecedor_id=? AND numero=? AND COALESCE(serie,'')=?",
+                   (fornecedor_id, dados["numero"], dados["serie"] or ""), fetchone=True)
+        if ja:
+            return jsonify({"erro": f"A nota {dados['numero']} deste fornecedor já foi lançada"}), 409
 
     novos, atualizados = 0, 0
     for it in dados["itens"]:
@@ -138,12 +191,28 @@ def importar():
                                origem="xml", documento=dados["chave"])
             novos += 1
 
+    # Conta a pagar: as duplicatas do XML; sem duplicatas, uma conta à vista
+    # (vencimento na emissão). tPag 90 = "sem pagamento" (ex.: bonificação).
+    contas = []
+    gerar = str(request.form.get("gerar_conta") or (request.get_json(silent=True) or {}).get("gerar_conta") or "1") == "1"
+    if gerar and fornecedor_id and dados["tpag"] != "90":
+        parcelas = dados["duplicatas"] or (
+            [{"vencimento": dados["emissao"], "valor": round(dados["valor_total"], 2)}]
+            if dados["valor_total"] > 0 and dados["emissao"] else [])
+        if parcelas:
+            documento = f"NF {dados['numero']}" + (f"/{dados['serie']}" if dados["serie"] else "") if dados["numero"] else "NF-e"
+            forma = "boleto" if dados["duplicatas"] else _FORMA_TPAG.get(dados["tpag"], "outro")
+            ids = _gerar_contas_pagar(fornecedor_id, dados["fornecedor"], documento, parcelas, forma)
+            contas = [{"vencimento": p["vencimento"], "valor": p["valor"]} for p in parcelas]
+
     # Registra histórico da importação
     query(
-        "INSERT INTO xml_importacoes (chave, fornecedor, qtd_produtos, valor_total, criado_em) "
-        "VALUES (?,?,?,?,?)",
+        "INSERT INTO xml_importacoes (chave, fornecedor, qtd_produtos, valor_total, criado_em, "
+        "origem, numero, serie, fornecedor_id, data_emissao, usuario_id) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
         (dados["chave"], dados["fornecedor"], len(dados["itens"]),
-         dados["valor_total"], now()), commit=True)
+         dados["valor_total"], now(), "xml", dados["numero"], dados["serie"], fornecedor_id,
+         dados["emissao"], session.get("user_id")), commit=True)
 
     registrar_log(session["user_id"], "importar_xml", dados["chave"])
     return jsonify({
@@ -152,6 +221,7 @@ def importar():
         "produtos_novos": novos,
         "produtos_atualizados": atualizados,
         "total_itens": len(dados["itens"]),
+        "contas_a_pagar": contas,
     })
 
 
@@ -190,7 +260,6 @@ def nota_manual():
     }
     """
     import re
-    import uuid
     d = request.get_json(silent=True) or {}
 
     # ---- Validação (tudo antes de gravar qualquer coisa) ----
@@ -286,19 +355,8 @@ def nota_manual():
         movimentar_estoque(it["produto_id"], "entrada", it["quantidade"],
                            origem="nota_manual", documento=documento)
 
-    contas = []
-    if parcelas:
-        grupo = str(uuid.uuid4())
-        n = len(parcelas)
-        for k, p in enumerate(parcelas, 1):
-            descr = f"{documento} — {forn['nome']}" + (f" ({k}/{n})" if n > 1 else "")
-            r = query("INSERT INTO financeiro (tipo, descricao, fornecedor_id, valor, vencimento, "
-                      "forma_pagamento, categoria, status, carne_id, num_parcela, total_parcelas, criado_em) "
-                      "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-                      ("pagar", descr, forn["id"], p["valor"], p["vencimento"],
-                       fin.get("forma_pagamento") or "boleto", "Custo - Peças/Mercadorias", "aberto",
-                       grupo, k, n, now()), commit=True)
-            contas.append(r["_lastid"])
+    contas = _gerar_contas_pagar(forn["id"], forn["nome"], documento, parcelas,
+                                 fin.get("forma_pagamento")) if parcelas else []
 
     query("INSERT INTO xml_importacoes (chave, fornecedor, qtd_produtos, valor_total, criado_em, "
           "origem, numero, serie, fornecedor_id, data_emissao, frete, outras, desconto, obs, usuario_id) "

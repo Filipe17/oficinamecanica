@@ -15,6 +15,9 @@
       <p style="color:var(--text-muted);font-size:.85rem;margin-bottom:1rem">
         Atualiza estoque e preço de compra automaticamente a partir da nota fiscal eletrônica.
       </p>
+      <label class="xml-opcao"><input type="checkbox" id="xml-gerar-conta">
+        <span><i class="fa-solid fa-file-invoice-dollar"></i> Gerar conta a pagar no Financeiro
+          <small class="text-muted">— usa as parcelas (duplicatas) e os vencimentos do XML; sem duplicatas, lança à vista na data da nota</small></span></label>
       <label class="xml-drop" id="xml-drop">
         <input type="file" id="xml-file" accept=".xml" hidden>
         <i class="fa-solid fa-file-code"></i>
@@ -60,6 +63,10 @@
   `);
 
   // --- NF-e ---
+  // Opção "Gerar conta a pagar": marcada por padrão e lembrada neste navegador
+  const opConta = document.getElementById("xml-gerar-conta");
+  opConta.checked = localStorage.getItem("xml_gerar_conta") !== "0";
+  opConta.onchange = () => localStorage.setItem("xml_gerar_conta", opConta.checked ? "1" : "0");
   const drop = document.getElementById("xml-drop");
   const input = document.getElementById("xml-file");
   input.onchange = () => { if (input.files[0]) enviarNfe(input.files[0]); };
@@ -75,6 +82,7 @@
     box.innerHTML = `<div class="loading"><i class="fa-solid fa-spinner spin"></i> Processando ${arquivo.name}…</div>`;
     const fd = new FormData();
     fd.append("arquivo", arquivo);
+    fd.append("gerar_conta", document.getElementById("xml-gerar-conta").checked ? "1" : "0");
     try {
       const r = await API.upload("/api/xml/importar", fd);
       box.innerHTML = `
@@ -84,6 +92,7 @@
             <b>Importado com sucesso!</b>
             <div>Fornecedor: ${r.fornecedor || "-"}</div>
             <div>${r.total_itens} itens — ${r.produtos_novos} novos, ${r.produtos_atualizados} atualizados</div>
+            ${(r.contas_a_pagar || []).length ? `<div>Contas a pagar: ${r.contas_a_pagar.map((c) => `${fmt.data(c.vencimento)} ${fmt.moeda(c.valor)}`).join(" · ")}</div>` : ""}
           </div>
         </div>`;
       toast("XML importado");
