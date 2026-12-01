@@ -12,11 +12,11 @@
       <button class="btn btn--primary" id="btn-mov"><i class="fa-solid fa-right-left"></i> Movimentar</button>
     </div>
     <div class="tabs" id="tabs">
-      <button class="tab active" data-aba="alertas">Alertas</button>
+      <button class="tab active" data-aba="alertas"><i class="fa-solid fa-triangle-exclamation"></i> Alertas</button>
       <button class="tab" data-aba="sugestao"><i class="fa-solid fa-cart-shopping"></i> Sugestão de Compras</button>
       <button class="tab" data-aba="inventario"><i class="fa-solid fa-barcode"></i> Inventário</button>
-      <button class="tab" data-aba="mov">Movimentações</button>
-      <button class="tab" data-aba="abc">Curva ABC</button>
+      <button class="tab" data-aba="mov"><i class="fa-solid fa-right-left"></i> Movimentações</button>
+      <button class="tab" data-aba="abc"><i class="fa-solid fa-chart-column"></i> Curva ABC</button>
     </div>
     <div class="card"><div class="card__body" id="aba-conteudo">
       <div class="loading"><i class="fa-solid fa-spinner spin"></i></div>
