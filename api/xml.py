@@ -166,7 +166,8 @@ def importar():
 
     # A mesma nota (fornecedor + número + série) já lançada à mão não entra de novo
     if fornecedor_id and dados["numero"]:
-        ja = query("SELECT id FROM xml_importacoes WHERE fornecedor_id=? AND numero=? AND COALESCE(serie,'')=?",
+        ja = query("SELECT id FROM xml_importacoes WHERE fornecedor_id=? AND numero=? AND COALESCE(serie,'')=? "
+                   "AND COALESCE(origem,'xml')<>'servico'",
                    (fornecedor_id, dados["numero"], dados["serie"] or ""), fetchone=True)
         if ja:
             return jsonify({"erro": f"A nota {dados['numero']} deste fornecedor já foi lançada"}), 409
@@ -346,7 +347,8 @@ def nota_manual():
         return jsonify({"erro": "Esta nota já foi lançada (mesma chave de acesso)"}), 409
     if forn:
         ja = query("SELECT id FROM xml_importacoes WHERE fornecedor_id=? AND numero=? "
-                   "AND COALESCE(serie,'')=?", (forn["id"], numero, serie or ""), fetchone=True)
+                   "AND COALESCE(serie,'')=? AND COALESCE(origem,'xml')<>'servico'",
+                   (forn["id"], numero, serie or ""), fetchone=True)
         if ja:
             return jsonify({"erro": f"A nota {numero} deste fornecedor já foi lançada"}), 409
 
@@ -388,6 +390,112 @@ def nota_manual():
     return jsonify({"ok": True, "fornecedor": forn["nome"], "total": total, "documento": documento,
                     "produtos_novos": novos, "produtos_atualizados": atualizados,
                     "contas_a_pagar": len(contas)})
+
+
+# =========================================================================
+# Nota de SERVIÇO recebida de terceiros (NFS-e: retífica, torno, guincho...)
+# =========================================================================
+def _servicos_terceiros_ativo():
+    r = query("SELECT valor FROM configuracoes WHERE chave='servicos_terceiros_ativo'", fetchone=True)
+    return (r or {}).get("valor") == "1"
+
+
+@xml_bp.route("/api/xml/nota-servico", methods=["POST"])
+@login_obrigatorio
+def nota_servico():
+    """
+    Registra uma NFS-e recebida de um prestador (serviço contratado pela
+    oficina). Não mexe no estoque. Guarda o serviço, o ISS e as retenções e,
+    se pedido, gera a conta a pagar ao prestador pelo valor LÍQUIDO
+    (serviço menos o que a oficina reteve), na categoria de serviços de terceiros.
+
+    Body: { fornecedor_id | fornecedor_nome (+ fornecedor_cnpj), numero*, data_emissao*,
+            codigo_verificacao, descricao*, os_id, valor_servico*, aliquota_iss, valor_iss,
+            iss_retido, ret_ir, ret_inss, ret_pis, ret_cofins, ret_csll, obs,
+            financeiro: {gerar, forma_pagamento, parcelas: [{vencimento, valor}]} }
+    """
+    import re
+    if not _servicos_terceiros_ativo():
+        return jsonify({"erro": "Ative 'Notas de serviço de terceiros' em Configurações → Modo de Operação"}), 403
+    d = request.get_json(silent=True) or {}
+
+    numero = re.sub(r"\D", "", str(d.get("numero") or ""))
+    emissao = str(d.get("data_emissao") or "")[:10]
+    descricao = (d.get("descricao") or "").strip()
+    valor = round(_num(d.get("valor_servico")), 2)
+    if not numero:
+        return jsonify({"erro": "Informe o número da nota de serviço"}), 400
+    if not re.match(r"^\d{4}-\d{2}-\d{2}$", emissao):
+        return jsonify({"erro": "Informe a data de emissão"}), 400
+    if not descricao:
+        return jsonify({"erro": "Descreva o serviço prestado"}), 400
+    if valor <= 0:
+        return jsonify({"erro": "Informe o valor do serviço"}), 400
+
+    forn = None
+    if d.get("fornecedor_id"):
+        forn = query("SELECT id, nome FROM fornecedores WHERE id=?", (d.get("fornecedor_id"),), fetchone=True)
+    nome_novo = (d.get("fornecedor_nome") or "").strip()
+    if not forn and not nome_novo:
+        return jsonify({"erro": "Escolha o prestador (ou informe o nome de um novo)"}), 400
+
+    os_id = d.get("os_id") or None
+    os_num = None
+    if os_id:
+        o = query("SELECT id, numero FROM ordens_servico WHERE id=?", (os_id,), fetchone=True)
+        if not o:
+            return jsonify({"erro": "OS não encontrada"}), 400
+        os_num = o.get("numero")
+
+    aliq = round(max(_num(d.get("aliquota_iss")), 0), 4)
+    valor_iss = round(max(_num(d.get("valor_iss")), 0), 2) or round(valor * aliq / 100, 2)
+    iss_retido = 1 if d.get("iss_retido") in (True, 1, "1", "true", "sim") else 0
+    ret = {k: round(max(_num(d.get(k)), 0), 2) for k in ("ret_ir", "ret_inss", "ret_pis", "ret_cofins", "ret_csll")}
+    liquido = round(valor - (valor_iss if iss_retido else 0) - sum(ret.values()), 2)
+    if liquido < 0:
+        return jsonify({"erro": "As retenções são maiores que o valor do serviço"}), 400
+
+    fin = d.get("financeiro") or {}
+    parcelas = []
+    if fin.get("gerar"):
+        for p in fin.get("parcelas") or []:
+            venc = str(p.get("vencimento") or "")[:10]
+            if not re.match(r"^\d{4}-\d{2}-\d{2}$", venc):
+                return jsonify({"erro": "Informe o vencimento de todas as parcelas"}), 400
+            parcelas.append({"vencimento": venc, "valor": round(_num(p.get("valor")), 2)})
+        if not parcelas:
+            return jsonify({"erro": "Informe as parcelas da conta a pagar"}), 400
+        if abs(sum(p["valor"] for p in parcelas) - liquido) > 0.01:
+            return jsonify({"erro": "A soma das parcelas precisa ser igual ao valor líquido a pagar"}), 400
+
+    if forn and query("SELECT id FROM xml_importacoes WHERE fornecedor_id=? AND numero=? AND origem='servico'",
+                      (forn["id"], numero), fetchone=True):
+        return jsonify({"erro": f"A nota de serviço {numero} deste prestador já foi lançada"}), 409
+
+    if not forn:
+        r = query("INSERT INTO fornecedores (nome, cnpj, criado_em) VALUES (?,?,?)",
+                  (nome_novo.upper(), (d.get("fornecedor_cnpj") or "").strip() or None, now()), commit=True)
+        forn = {"id": r["_lastid"], "nome": nome_novo.upper()}
+
+    documento = f"NFS-e {numero}" + (f" ({os_num})" if os_num else "")
+    contas = []
+    if parcelas:
+        ids = _gerar_contas_pagar(forn["id"], forn["nome"], documento, parcelas, fin.get("forma_pagamento"))
+        query(f"UPDATE financeiro SET categoria='Custo - Serviços de terceiros', os_id=? "
+              f"WHERE id IN ({','.join('?' * len(ids))})", (os_id, *ids), commit=True)
+        contas = ids
+
+    query("INSERT INTO xml_importacoes (chave, fornecedor, qtd_produtos, valor_total, criado_em, origem, numero, "
+          "fornecedor_id, data_emissao, obs, usuario_id, os_id, codigo_verificacao, descricao, aliquota_iss, "
+          "valor_iss, iss_retido, ret_ir, ret_inss, ret_pis, ret_cofins, ret_csll, valor_liquido) "
+          "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+          (None, forn["nome"], 0, valor, now(), "servico", numero, forn["id"], emissao,
+           (d.get("obs") or "").strip() or None, session.get("user_id"), os_id,
+           (d.get("codigo_verificacao") or "").strip() or None, descricao[:2000], aliq, valor_iss, iss_retido,
+           ret["ret_ir"], ret["ret_inss"], ret["ret_pis"], ret["ret_cofins"], ret["ret_csll"], liquido), commit=True)
+    registrar_log(session["user_id"], "nota_servico", f"{documento} forn={forn['id']} valor={valor}")
+    return jsonify({"ok": True, "documento": documento, "fornecedor": forn["nome"], "valor": valor,
+                    "liquido": liquido, "contas_a_pagar": len(contas)})
 
 
 # =========================================================================

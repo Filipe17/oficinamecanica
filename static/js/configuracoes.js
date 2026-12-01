@@ -326,6 +326,18 @@
             </option>
           </select>
         </div>
+        <div class="field col-2"><label>Notas de serviço de terceiros</label>
+          <select name="servicos_terceiros_ativo">
+            <option value="0" ${(c.servicos_terceiros_ativo || "0") !== "1" ? "selected" : ""}>
+              Não — a oficina não contrata serviços de terceiros
+            </option>
+            <option value="1" ${c.servicos_terceiros_ativo === "1" ? "selected" : ""}>
+              Sim — lançar as NFS-e recebidas (retífica, torno, guincho, funilaria…)
+            </option>
+          </select>
+          <small class="text-muted">Ligado, a tela Importação XML ganha o botão "Lançar nota de serviço": registra o serviço,
+            as retenções (ISS, IR, INSS…) e gera a conta a pagar ao prestador.</small>
+        </div>
       </div>
 
       <h3 style="margin:22px 0 4px;font-size:15px">Backup do Banco de Dados</h3>
@@ -511,6 +523,7 @@
       fidelidade_valor_ponto: val("fidelidade_valor_ponto"),
       fidelidade_minimo_resgate: val("fidelidade_minimo_resgate"),
       modulo_nfe: val("modulo_nfe"),
+      servicos_terceiros_ativo: val("servicos_terceiros_ativo"),
       nfce_ativo: val("nfce_ativo"),
       nfce_serie: val("nfce_serie"),
       nfce_ambiente: val("nfce_ambiente"),

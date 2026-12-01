@@ -863,7 +863,14 @@ def _migrar_colunas():
                         ("valor_produtos", "REAL DEFAULT 0"), ("seguro", "REAL DEFAULT 0"),
                         ("base_icms", "REAL DEFAULT 0"), ("valor_icms", "REAL DEFAULT 0"),
                         ("base_icms_st", "REAL DEFAULT 0"), ("valor_icms_st", "REAL DEFAULT 0"),
-                        ("valor_ipi", "REAL DEFAULT 0")):
+                        ("valor_ipi", "REAL DEFAULT 0"),
+                        # Nota de serviço recebida de terceiros (origem = 'servico')
+                        ("os_id", "INTEGER"), ("codigo_verificacao", "TEXT"), ("descricao", "TEXT"),
+                        ("aliquota_iss", "REAL DEFAULT 0"), ("valor_iss", "REAL DEFAULT 0"),
+                        ("iss_retido", "INTEGER DEFAULT 0"), ("ret_ir", "REAL DEFAULT 0"),
+                        ("ret_inss", "REAL DEFAULT 0"), ("ret_pis", "REAL DEFAULT 0"),
+                        ("ret_cofins", "REAL DEFAULT 0"), ("ret_csll", "REAL DEFAULT 0"),
+                        ("valor_liquido", "REAL DEFAULT 0")):
         _garantir_coluna("xml_importacoes", _col, _tipo)
     _garantir_coluna("produtos", "produto_pai_id", "INTEGER")      # variação -> produto pai
     _garantir_coluna("produtos", "variacao_atributo", "TEXT")      # ex.: "Cor: Preto"

@@ -22,6 +22,8 @@ CHAVES = ["empresa_nome", "empresa_cnpj", "empresa_telefone", "empresa_cep",
           "empresa_regime_tributario", "empresa_inscricao_estadual",
           "empresa_inscricao_municipal", "nfe_ambiente",
           "modo_financeiro", "modulo_nfe",
+          # Notas de serviço recebidas de terceiros (retífica, guincho...): "1" liga
+          "servicos_terceiros_ativo",
           # NFC-e (cupom fiscal das peças) — certificado e CSC ficam na BrasilNFe
           "nfce_serie", "nfce_ativo", "nfce_ambiente",
           # Provedor fiscal (BrasilNFe faz assinatura/transmissão de NFC-e, NF-e e NFS-e)

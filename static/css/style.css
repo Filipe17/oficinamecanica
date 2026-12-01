@@ -544,3 +544,7 @@ table.data tbody tr:last-child td { border-bottom: 0; }
 .nm-totais:has(.nm-formula) { grid-template-columns: 1fr auto; }
 @media (max-width: 900px) { .nm-impostos { grid-template-columns: 1fr 1fr; } }
 .nm-cab .field label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Nota de serviço recebida */
+.nm-sem-xml + .nm-sem-xml { margin-top: 8px; }
+.modal--tela .nm textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); font: inherit; font-size: 13px; background: var(--surface); color: var(--text); }

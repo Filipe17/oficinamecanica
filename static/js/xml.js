@@ -29,6 +29,11 @@
           <span class="text-muted">Lance a nota digitando os dados do DANFE impresso.</span></div>
         <button class="btn btn--outline btn--sm" id="nm-abrir"><i class="fa-solid fa-keyboard"></i> Lançar nota sem XML</button>
       </div>
+      ${Layout.config?.servicos_terceiros_ativo === "1" ? `<div class="nm-sem-xml">
+        <div><i class="fa-solid fa-screwdriver-wrench"></i> Contratou um serviço de terceiro?
+          <span class="text-muted">Retífica, torno, guincho, funilaria… lance a nota de serviço (NFS-e) recebida.</span></div>
+        <button class="btn btn--outline btn--sm" id="ns-abrir"><i class="fa-solid fa-file-signature"></i> Lançar nota de serviço</button>
+      </div>` : ""}
       <div id="xml-resultado"></div>
     </div></div>
 
@@ -140,6 +145,13 @@
 
   // Impostos da nota no histórico: ICMS, ICMS ST e IPI (o que tiver valor)
   function impostosHtml(x) {
+    if (x.origem === "servico") {
+      const ret = [["IR", x.ret_ir], ["INSS", x.ret_inss], ["PIS", x.ret_pis], ["COFINS", x.ret_cofins], ["CSLL", x.ret_csll]]
+        .filter(([, v]) => Number(v) > 0).map(([n, v]) => `${n} ${fmt.moeda(v)}`);
+      const iss = Number(x.valor_iss) > 0 ? [`ISS ${fmt.moeda(x.valor_iss)}${Number(x.iss_retido) ? " (retido)" : ""}`] : [];
+      const tudo = [...iss, ...ret];
+      return tudo.length ? `<small>${tudo.join("<br>")}</small>` : `<small class="text-muted">—</small>`;
+    }
     const partes = [["ICMS", x.valor_icms], ["ST", x.valor_icms_st], ["IPI", x.valor_ipi]]
       .filter(([, v]) => Number(v) > 0).map(([n, v]) => `${n} ${fmt.moeda(v)}`);
     return partes.length ? `<small>${partes.join("<br>")}</small>` : `<small class="text-muted">—</small>`;
@@ -159,7 +171,8 @@
         <thead><tr><th>Data</th><th>Origem</th><th>Nota</th><th>Fornecedor</th><th>Itens</th><th>Impostos</th><th>Valor</th><th>Chave</th></tr></thead>
         <tbody>${lista.map((x) => `<tr>
           <td>${fmt.dataHora(x.criado_em)}</td>
-          <td>${x.origem === "manual" ? `<span class="badge badge--warning" title="Lançada sem XML">Manual</span>` : `<span class="badge badge--info">XML</span>`}</td>
+          <td>${x.origem === "servico" ? `<span class="badge badge--success" title="${esc(x.descricao || "Nota de serviço recebida")}">Serviço</span>`
+              : x.origem === "manual" ? `<span class="badge badge--warning" title="Lançada sem XML">Manual</span>` : `<span class="badge badge--info">XML</span>`}</td>
           <td>${x.numero ? `${x.numero}${x.serie ? "/" + x.serie : ""}` : "—"}</td>
           <td>${x.fornecedor || "-"}</td>
           <td>${x.qtd_produtos ?? "-"}</td>
@@ -407,6 +420,157 @@
     };
   }
   document.getElementById("nm-abrir").onclick = abrirNotaManual;
+
+  // --- Nota de SERVIÇO recebida de terceiros (NFS-e) ---
+  async function abrirNotaServico() {
+    let fornecedores = [], oss = [];
+    try {
+      const [f, o] = await Promise.all([API.get("/api/fornecedores"), API.get("/api/os")]);
+      fornecedores = f.dados || f || [];
+      oss = (o.dados || o || []).filter((x) => x.status !== "cancelada");
+    } catch (e) { toast(e.message, "error"); return; }
+
+    Modal.abrir(`<i class="fa-solid fa-file-signature"></i> Lançar nota de serviço recebida`, `
+      <div class="nm">
+        <p class="text-muted" style="margin:0 0 12px">Serviço contratado pela oficina (retífica, torno, guincho…). Não mexe no estoque:
+          registra o serviço, o ISS e as retenções e gera a conta a pagar ao prestador pelo valor líquido.</p>
+
+        <h4 class="nm-titulo"><i class="fa-solid fa-file-invoice"></i> Nota de serviço</h4>
+        <div class="form-grid nm-cab">
+          <div class="field"><label>Prestador *</label>
+            <select id="ns-forn"><option value="">— selecione —</option>
+              ${fornecedores.map((x) => `<option value="${x.id}">${esc(x.nome)}</option>`).join("")}
+              <option value="novo">+ Novo prestador…</option></select></div>
+          <div class="field"><label>Número da NFS-e *</label><input id="ns-numero" inputmode="numeric"></div>
+          <div class="field"><label>Data de emissão *</label><input id="ns-emissao" type="date" value="${hojeIso()}"></div>
+          <div class="field"><label>Código de verificação</label><input id="ns-verif" placeholder="Opcional"></div>
+          <div class="field"><label>OS vinculada <span class="text-muted" style="font-weight:400">(opcional)</span></label>
+            <select id="ns-os"><option value="">— nenhuma —</option>
+              ${oss.map((o) => `<option value="${o.id}">${esc(o.numero || "OS " + o.id)} — ${esc(o.cliente_nome || "")}${o.veiculo_placa ? " · " + esc(o.veiculo_placa) : ""}</option>`).join("")}</select></div>
+          <div class="field ns-novo" hidden><label>Nome do novo prestador *</label><input id="ns-forn-nome"></div>
+          <div class="field ns-novo" hidden><label>CNPJ / CPF</label><input id="ns-forn-cnpj" inputmode="numeric"></div>
+        </div>
+        <div class="field" style="margin-top:10px"><label>Descrição do serviço *</label>
+          <textarea id="ns-desc" rows="2" placeholder="Ex.: Retífica do cabeçote, troca de guias e plaina"></textarea></div>
+
+        <h4 class="nm-titulo"><i class="fa-solid fa-calculator"></i> Valores e retenções</h4>
+        <div class="nm-impostos">
+          <div class="field"><label>Valor do serviço *</label><input id="ns-valor" type="number" step="0.01" min="0"></div>
+          <div class="field"><label>Alíquota do ISS (%)</label><input id="ns-aliq" type="number" step="0.01" min="0" value="0"></div>
+          <div class="field"><label>Valor do ISS</label><input id="ns-iss" type="number" step="0.01" min="0" value="0"></div>
+          <div class="field"><label>ISS retido pela oficina?</label><select id="ns-retido">
+            <option value="0">Não — o prestador recolhe</option><option value="1">Sim — a oficina retém e recolhe</option></select></div>
+          <div class="field"><label>Valor líquido a pagar</label><input id="ns-liquido" disabled value="0,00"></div>
+          <div class="field"><label>IR retido</label><input id="ns-ir" type="number" step="0.01" min="0" value="0"></div>
+          <div class="field"><label>INSS retido</label><input id="ns-inss" type="number" step="0.01" min="0" value="0"></div>
+          <div class="field"><label>PIS retido</label><input id="ns-pis" type="number" step="0.01" min="0" value="0"></div>
+          <div class="field"><label>COFINS retido</label><input id="ns-cofins" type="number" step="0.01" min="0" value="0"></div>
+          <div class="field"><label>CSLL retido</label><input id="ns-csll" type="number" step="0.01" min="0" value="0"></div>
+        </div>
+        <div class="nm-totais">
+          <small class="text-muted nm-formula">Líquido = valor do serviço − ISS (só se retido) − IR − INSS − PIS − COFINS − CSLL
+            <br>O que a oficina retém ela mesma recolhe ao governo; ao prestador vai só o líquido.</small>
+          <div class="nm-total">Valor líquido ao prestador<b id="ns-total">R$ 0,00</b></div>
+        </div>
+
+        <h4 class="nm-titulo"><label style="display:flex;align-items:center;gap:8px;cursor:pointer;font:inherit">
+          <input type="checkbox" id="ns-gerar" checked> <i class="fa-solid fa-file-invoice-dollar"></i> Gerar conta a pagar ao prestador</label></h4>
+        <div id="ns-fin">
+          <div class="form-grid nm-cab">
+            <div class="field"><label>Forma de pagamento</label><select id="ns-forma">
+              <option value="pix">Pix</option><option value="boleto">Boleto</option><option value="transferencia">Transferência</option>
+              <option value="dinheiro">Dinheiro</option><option value="cartao">Cartão</option><option value="cheque">Cheque</option></select></div>
+            <div class="field"><label>Parcelas</label><select id="ns-nparc">${Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}">${i + 1}x</option>`).join("")}</select></div>
+            <div class="field"><label>1º vencimento</label><input id="ns-venc1" type="date" value="${hojeIso()}"></div>
+            <div class="field"><label>Intervalo (dias)</label><input id="ns-intervalo" type="number" min="1" value="30"></div>
+          </div>
+          <div id="ns-parcelas"></div>
+        </div>
+        <div class="field" style="margin-top:10px"><label>Observações</label><input id="ns-obs" placeholder="Opcional"></div>
+      </div>`,
+      `<div class="nm-rodape-total">Líquido a pagar <b id="ns-total-rodape">R$ 0,00</b></div>
+       <button class="btn btn--ghost" onclick="Modal.fechar()">Cancelar</button>
+       <button class="btn btn--primary" id="ns-salvar"><i class="fa-solid fa-check"></i> Lançar nota de serviço</button>`, true);
+    document.querySelector("#modal-atual .modal")?.classList.add("modal--tela");
+
+    const $ = (id) => document.getElementById(id);
+    let issManual = false, parcelasEditadas = false;
+    const liquido = () => Math.round((num($("ns-valor").value) - ($("ns-retido").value === "1" ? num($("ns-iss").value) : 0)
+      - ["ns-ir", "ns-inss", "ns-pis", "ns-cofins", "ns-csll"].reduce((s, id) => s + num($(id).value), 0)) * 100) / 100;
+
+    function gerarParcelas() {
+      const t = liquido(), n = parseInt($("ns-nparc").value) || 1;
+      const base = Math.floor((t / n) * 100) / 100;
+      const venc1 = $("ns-venc1").value || hojeIso(), intervalo = parseInt($("ns-intervalo").value) || 30;
+      $("ns-parcelas").innerHTML = `<table class="data nm-parc"><thead><tr><th>Parcela</th><th>Vencimento</th><th class="text-right">Valor</th></tr></thead><tbody>
+        ${Array.from({ length: n }, (_, k) => {
+          const v = k === n - 1 ? Math.round((t - base * (n - 1)) * 100) / 100 : base;
+          return `<tr><td>${k + 1}/${n}</td><td><input type="date" class="ns-pv" value="${somaDias(venc1, intervalo * k)}"></td>
+            <td class="text-right"><input type="number" step="0.01" class="ns-pval" value="${v.toFixed(2)}" style="width:120px;text-align:right"></td></tr>`;
+        }).join("")}</tbody></table><small class="text-muted" id="ns-parc-info"></small>`;
+      parcelasEditadas = false;
+    }
+    function conferir() {
+      const soma = [...document.querySelectorAll(".ns-pval")].reduce((s, i) => s + num(i.value), 0);
+      const info = $("ns-parc-info");
+      if (info) info.innerHTML = Math.abs(soma - liquido()) > 0.009
+        ? `<span style="color:var(--danger,#dc2626)">A soma das parcelas (${fmt.moeda(soma)}) está diferente do líquido a pagar.</span>` : "";
+    }
+    function recalcular() {
+      if (!issManual) $("ns-iss").value = (Math.round(num($("ns-valor").value) * num($("ns-aliq").value)) / 100).toFixed(2);
+      const l = liquido();
+      $("ns-liquido").value = l.toLocaleString("pt-BR", { minimumFractionDigits: 2 });
+      $("ns-total").textContent = fmt.moeda(l);
+      $("ns-total-rodape").textContent = fmt.moeda(l);
+      if (!parcelasEditadas) gerarParcelas();
+      conferir();
+    }
+    $("ns-iss").addEventListener("input", () => { issManual = true; recalcular(); });
+    ["ns-valor", "ns-aliq", "ns-ir", "ns-inss", "ns-pis", "ns-cofins", "ns-csll"].forEach((id) => $(id).addEventListener("input", recalcular));
+    $("ns-retido").onchange = recalcular;
+    ["ns-nparc", "ns-venc1", "ns-intervalo"].forEach((id) => $(id).addEventListener("input", () => { gerarParcelas(); conferir(); }));
+    $("ns-parcelas").addEventListener("input", () => { parcelasEditadas = true; conferir(); });
+    $("ns-gerar").onchange = () => { $("ns-fin").hidden = !$("ns-gerar").checked; };
+    $("ns-forn").onchange = () => document.querySelectorAll(".ns-novo").forEach((el) => { el.hidden = $("ns-forn").value !== "novo"; });
+    recalcular();
+
+    $("ns-salvar").onclick = async (ev) => {
+      const btn = ev.currentTarget, forn = $("ns-forn").value;
+      if (!forn) { toast("Escolha o prestador", "warning"); return; }
+      if (forn === "novo" && !$("ns-forn-nome").value.trim()) { toast("Informe o nome do novo prestador", "warning"); return; }
+      if (!$("ns-numero").value.trim()) { toast("Informe o número da NFS-e", "warning"); return; }
+      if (!$("ns-desc").value.trim()) { toast("Descreva o serviço prestado", "warning"); return; }
+      if (num($("ns-valor").value) <= 0) { toast("Informe o valor do serviço", "warning"); return; }
+      const corpo = {
+        fornecedor_id: forn !== "novo" ? Number(forn) : null,
+        fornecedor_nome: forn === "novo" ? $("ns-forn-nome").value.trim() : null,
+        fornecedor_cnpj: forn === "novo" ? $("ns-forn-cnpj").value.trim() : null,
+        numero: $("ns-numero").value, data_emissao: $("ns-emissao").value, codigo_verificacao: $("ns-verif").value,
+        os_id: $("ns-os").value ? Number($("ns-os").value) : null, descricao: $("ns-desc").value, obs: $("ns-obs").value,
+        valor_servico: num($("ns-valor").value), aliquota_iss: num($("ns-aliq").value), valor_iss: num($("ns-iss").value),
+        iss_retido: $("ns-retido").value === "1",
+        ret_ir: num($("ns-ir").value), ret_inss: num($("ns-inss").value), ret_pis: num($("ns-pis").value),
+        ret_cofins: num($("ns-cofins").value), ret_csll: num($("ns-csll").value),
+        financeiro: $("ns-gerar").checked ? {
+          gerar: true, forma_pagamento: $("ns-forma").value,
+          parcelas: [...document.querySelectorAll("#ns-parcelas tbody tr")].map((tr) => ({
+            vencimento: tr.querySelector(".ns-pv").value, valor: num(tr.querySelector(".ns-pval").value) })),
+        } : { gerar: false },
+      };
+      btn.disabled = true;
+      try {
+        const r = await API.post("/api/xml/nota-servico", corpo);
+        Modal.fechar();
+        toast(`${r.documento} lançada: líquido ${fmt.moeda(r.liquido)}`);
+        document.getElementById("xml-resultado").innerHTML = `
+          <div class="xml-ok"><i class="fa-solid fa-circle-check"></i>
+            <div><b>${esc(r.documento)} — ${esc(r.fornecedor)}</b> lançada.<br>
+            Serviço ${fmt.moeda(r.valor)} · líquido a pagar ${fmt.moeda(r.liquido)}${r.contas_a_pagar ? ` · ${r.contas_a_pagar} conta(s) a pagar no Financeiro` : ""}.</div></div>`;
+        carregarHistorico();
+      } catch (e) { toast(e.message, "error"); btn.disabled = false; }
+    };
+  }
+  document.getElementById("ns-abrir")?.addEventListener("click", abrirNotaServico);
 
   carregarHistorico();
 })();
