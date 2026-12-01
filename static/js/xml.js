@@ -138,6 +138,13 @@
     }
   }
 
+  // Impostos da nota no histórico: ICMS, ICMS ST e IPI (o que tiver valor)
+  function impostosHtml(x) {
+    const partes = [["ICMS", x.valor_icms], ["ST", x.valor_icms_st], ["IPI", x.valor_ipi]]
+      .filter(([, v]) => Number(v) > 0).map(([n, v]) => `${n} ${fmt.moeda(v)}`);
+    return partes.length ? `<small>${partes.join("<br>")}</small>` : `<small class="text-muted">—</small>`;
+  }
+
   // --- Histórico NF-e ---
   async function carregarHistorico() {
     const alvo = document.getElementById("xml-historico");
@@ -149,13 +156,14 @@
         return;
       }
       alvo.innerHTML = `<div class="table-wrap"><table class="data">
-        <thead><tr><th>Data</th><th>Origem</th><th>Nota</th><th>Fornecedor</th><th>Itens</th><th>Valor</th><th>Chave</th></tr></thead>
+        <thead><tr><th>Data</th><th>Origem</th><th>Nota</th><th>Fornecedor</th><th>Itens</th><th>Impostos</th><th>Valor</th><th>Chave</th></tr></thead>
         <tbody>${lista.map((x) => `<tr>
           <td>${fmt.dataHora(x.criado_em)}</td>
           <td>${x.origem === "manual" ? `<span class="badge badge--warning" title="Lançada sem XML">Manual</span>` : `<span class="badge badge--info">XML</span>`}</td>
           <td>${x.numero ? `${x.numero}${x.serie ? "/" + x.serie : ""}` : "—"}</td>
           <td>${x.fornecedor || "-"}</td>
-          <td>${x.qtd_produtos ?? "-"}</td><td>${fmt.moeda(x.valor_total)}</td>
+          <td>${x.qtd_produtos ?? "-"}</td>
+          <td>${impostosHtml(x)}</td><td>${fmt.moeda(x.valor_total)}</td>
           <td><small>${x.chave ? x.chave.slice(0, 20) + "…" : "—"}</small></td></tr>`).join("")}
         </tbody></table></div>`;
     } catch (e) {
@@ -209,11 +217,24 @@
         </table></div>
         <button class="btn btn--ghost btn--sm" id="nm-add" style="margin-top:6px"><i class="fa-solid fa-plus"></i> Adicionar item</button>
 
-        <div class="nm-totais">
-          <div class="field"><label>Frete</label><input id="nm-frete" type="number" step="0.01" min="0" value="0"></div>
-          <div class="field"><label>Outras despesas</label><input id="nm-outras" type="number" step="0.01" min="0" value="0"></div>
+        <h4 class="nm-titulo"><i class="fa-solid fa-calculator"></i> Cálculo do imposto
+          <small class="text-muted" style="font-weight:400">— copie do quadro do DANFE</small></h4>
+        <div class="nm-impostos">
+          <div class="field"><label>Base de cálculo do ICMS</label><input id="nm-base_icms" type="number" step="0.01" min="0" value="0"></div>
+          <div class="field"><label>Valor do ICMS</label><input id="nm-valor_icms" type="number" step="0.01" min="0" value="0"></div>
+          <div class="field"><label>Base de cálculo do ICMS ST</label><input id="nm-base_icms_st" type="number" step="0.01" min="0" value="0"></div>
+          <div class="field"><label>Valor do ICMS ST</label><input id="nm-valor_icms_st" type="number" step="0.01" min="0" value="0"></div>
+          <div class="field"><label>Valor total dos produtos</label><input id="nm-vprod" disabled value="0,00"></div>
+          <div class="field"><label>Valor do frete</label><input id="nm-frete" type="number" step="0.01" min="0" value="0"></div>
+          <div class="field"><label>Valor do seguro</label><input id="nm-seguro" type="number" step="0.01" min="0" value="0"></div>
           <div class="field"><label>Desconto</label><input id="nm-desconto" type="number" step="0.01" min="0" value="0"></div>
-          <div class="nm-total">Total da nota<b id="nm-total">R$ 0,00</b></div>
+          <div class="field"><label>Outras despesas</label><input id="nm-outras" type="number" step="0.01" min="0" value="0"></div>
+          <div class="field"><label>Valor do IPI</label><input id="nm-valor_ipi" type="number" step="0.01" min="0" value="0"></div>
+        </div>
+        <div class="nm-totais">
+          <small class="text-muted nm-formula">Total = produtos + frete + seguro + outras despesas + ICMS ST + IPI − desconto
+            <br>(o ICMS fica só registrado: ele já está dentro do preço dos produtos)</small>
+          <div class="nm-total">Valor total da nota<b id="nm-total">R$ 0,00</b></div>
         </div>
 
         <h4 class="nm-titulo"><label style="display:flex;align-items:center;gap:8px;cursor:pointer;font:inherit">
@@ -262,10 +283,11 @@
                  quantidade: num(tr.querySelector(".nm-qtd").value), valor_unitario: num(tr.querySelector(".nm-vu").value) };
       }).filter((i) => i.nome);
     }
+    const totalProdutos = () => Math.round(lerItens().reduce((s, i) => s + i.quantidade * i.valor_unitario, 0) * 100) / 100;
     function total() {
-      const itens = lerItens();
-      return Math.round((itens.reduce((s, i) => s + i.quantidade * i.valor_unitario, 0)
-        + num($("nm-frete").value) + num($("nm-outras").value) - num($("nm-desconto").value)) * 100) / 100;
+      return Math.round((totalProdutos() + num($("nm-frete").value) + num($("nm-seguro").value)
+        + num($("nm-outras").value) + num($("nm-valor_icms_st").value) + num($("nm-valor_ipi").value)
+        - num($("nm-desconto").value)) * 100) / 100;
     }
     function gerarParcelas() {
       const t = total(), n = parseInt($("nm-nparc").value) || 1;
@@ -298,6 +320,7 @@
                                        : `<i class="fa-solid fa-plus"></i> produto novo — será cadastrado`;
         tag.className = "nm-tag " + (p ? "nm-tag--ok" : "nm-tag--novo");
       });
+      $("nm-vprod").value = totalProdutos().toLocaleString("pt-BR", { minimumFractionDigits: 2 });
       $("nm-total").textContent = fmt.moeda(total());
       $("nm-total-rodape").textContent = fmt.moeda(total());
       if (!parcelasEditadas) gerarParcelas(); else conferirParcelas();
@@ -321,7 +344,8 @@
       const b = e.target.closest(".nm-del"); if (!b) return;
       b.closest("tr").remove(); if (!tbody.children.length) addLinha(); recalcular();
     });
-    ["nm-frete", "nm-outras", "nm-desconto"].forEach((id) => $(id).addEventListener("input", recalcular));
+    ["nm-frete", "nm-outras", "nm-desconto", "nm-seguro", "nm-valor_icms_st", "nm-valor_ipi"]
+      .forEach((id) => $(id).addEventListener("input", recalcular));
     ["nm-nparc", "nm-venc1", "nm-intervalo"].forEach((id) => $(id).addEventListener("input", gerarParcelas));
     $("nm-emissao").addEventListener("change", () => { $("nm-venc1").value = somaDias($("nm-emissao").value || hojeIso(), 30); gerarParcelas(); });
     $("nm-parcelas").addEventListener("input", () => { parcelasEditadas = true; conferirParcelas(); });
@@ -358,6 +382,9 @@
         numero: $("nm-numero").value, serie: $("nm-serie").value, data_emissao: $("nm-emissao").value,
         chave: $("nm-chave").value, obs: $("nm-obs").value,
         frete: num($("nm-frete").value), outras: num($("nm-outras").value), desconto: num($("nm-desconto").value),
+        seguro: num($("nm-seguro").value), base_icms: num($("nm-base_icms").value), valor_icms: num($("nm-valor_icms").value),
+        base_icms_st: num($("nm-base_icms_st").value), valor_icms_st: num($("nm-valor_icms_st").value),
+        valor_ipi: num($("nm-valor_ipi").value),
         itens: itens.map(({ tr, ...i }) => i),
         financeiro: $("nm-gerar").checked ? {
           gerar: true, forma_pagamento: $("nm-forma").value,

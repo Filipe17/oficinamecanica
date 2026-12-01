@@ -858,7 +858,12 @@ def _migrar_colunas():
     for _col, _tipo in (("origem", "TEXT DEFAULT 'xml'"), ("numero", "TEXT"), ("serie", "TEXT"),
                         ("fornecedor_id", "INTEGER"), ("data_emissao", "TEXT"), ("frete", "REAL DEFAULT 0"),
                         ("outras", "REAL DEFAULT 0"), ("desconto", "REAL DEFAULT 0"), ("obs", "TEXT"),
-                        ("usuario_id", "INTEGER")):
+                        ("usuario_id", "INTEGER"),
+                        # Cálculo do imposto (quadro do DANFE / ICMSTot do XML)
+                        ("valor_produtos", "REAL DEFAULT 0"), ("seguro", "REAL DEFAULT 0"),
+                        ("base_icms", "REAL DEFAULT 0"), ("valor_icms", "REAL DEFAULT 0"),
+                        ("base_icms_st", "REAL DEFAULT 0"), ("valor_icms_st", "REAL DEFAULT 0"),
+                        ("valor_ipi", "REAL DEFAULT 0")):
         _garantir_coluna("xml_importacoes", _col, _tipo)
     _garantir_coluna("produtos", "produto_pai_id", "INTEGER")      # variação -> produto pai
     _garantir_coluna("produtos", "variacao_atributo", "TEXT")      # ex.: "Cor: Preto"

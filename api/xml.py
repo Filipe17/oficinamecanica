@@ -59,8 +59,15 @@ def _parse_nfe(conteudo_xml):
             "valor_unitario": float(_texto(prod, "nfe:vUnCom", "0") or 0),
         })
 
-    valor_total = float(
-        _texto(infnfe.find("nfe:total/nfe:ICMSTot", NS), "nfe:vNF", "0") or 0)
+    icmstot = infnfe.find("nfe:total/nfe:ICMSTot", NS)
+    valor_total = float(_texto(icmstot, "nfe:vNF", "0") or 0)
+    tot = lambda tag: round(float(_texto(icmstot, f"nfe:{tag}", "0") or 0), 2)
+    impostos = {
+        "valor_produtos": tot("vProd"), "frete": tot("vFrete"), "seguro": tot("vSeg"),
+        "outras": tot("vOutro"), "desconto": tot("vDesc"),
+        "base_icms": tot("vBC"), "valor_icms": tot("vICMS"),
+        "base_icms_st": tot("vBCST"), "valor_icms_st": tot("vST"), "valor_ipi": tot("vIPI"),
+    }
 
     ide = infnfe.find("nfe:ide", NS)
     emissao = (_texto(ide, "nfe:dhEmi") or _texto(ide, "nfe:dEmi"))[:10]
@@ -80,8 +87,12 @@ def _parse_nfe(conteudo_xml):
             "itens": itens, "valor_total": valor_total,
             "numero": (_texto(ide, "nfe:nNF") or "").lstrip("0") or None,
             "serie": _texto(ide, "nfe:serie") or None, "emissao": emissao or None,
-            "duplicatas": duplicatas, "tpag": tpag}
+            "duplicatas": duplicatas, "tpag": tpag, "impostos": impostos}
 
+
+# Totais do quadro "Cálculo do imposto" guardados no histórico de notas
+_CAMPOS_IMPOSTO = ("valor_produtos", "frete", "seguro", "outras", "desconto", "base_icms",
+                   "valor_icms", "base_icms_st", "valor_icms_st", "valor_ipi")
 
 # Código tPag da NF-e -> forma de pagamento usada no Financeiro
 _FORMA_TPAG = {"01": "dinheiro", "02": "cheque", "03": "cartao", "04": "cartao", "05": "outro",
@@ -208,11 +219,12 @@ def importar():
     # Registra histórico da importação
     query(
         "INSERT INTO xml_importacoes (chave, fornecedor, qtd_produtos, valor_total, criado_em, "
-        "origem, numero, serie, fornecedor_id, data_emissao, usuario_id) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        "origem, numero, serie, fornecedor_id, data_emissao, usuario_id, " + ", ".join(_CAMPOS_IMPOSTO) + ") "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?" + ",?" * len(_CAMPOS_IMPOSTO) + ")",
         (dados["chave"], dados["fornecedor"], len(dados["itens"]),
          dados["valor_total"], now(), "xml", dados["numero"], dados["serie"], fornecedor_id,
-         dados["emissao"], session.get("user_id")), commit=True)
+         dados["emissao"], session.get("user_id"),
+         *[dados["impostos"].get(k, 0) for k in _CAMPOS_IMPOSTO]), commit=True)
 
     registrar_log(session["user_id"], "importar_xml", dados["chave"])
     return jsonify({
@@ -306,7 +318,13 @@ def nota_manual():
         return jsonify({"erro": "Adicione pelo menos um item"}), 400
 
     frete, outras, desconto = _num(d.get("frete")), _num(d.get("outras")), _num(d.get("desconto"))
-    total = round(sum(i["subtotal"] for i in itens) + frete + outras - desconto, 2)
+    # Cálculo do imposto (quadro do DANFE). ICMS só fica registrado (já está no
+    # preço); ICMS-ST, IPI e seguro são somados por fora, como no total da nota.
+    imp = {k: round(max(_num(d.get(k)), 0), 2) for k in
+           ("seguro", "base_icms", "valor_icms", "base_icms_st", "valor_icms_st", "valor_ipi")}
+    valor_produtos = round(sum(i["subtotal"] for i in itens), 2)
+    total = round(valor_produtos + frete + imp["seguro"] + outras + imp["valor_icms_st"]
+                  + imp["valor_ipi"] - desconto, 2)
     if total < 0:
         return jsonify({"erro": "O desconto é maior que o valor da nota"}), 400
 
@@ -358,12 +376,14 @@ def nota_manual():
     contas = _gerar_contas_pagar(forn["id"], forn["nome"], documento, parcelas,
                                  fin.get("forma_pagamento")) if parcelas else []
 
+    valores = {"valor_produtos": valor_produtos, "frete": frete, "outras": outras,
+               "desconto": desconto, **imp}
     query("INSERT INTO xml_importacoes (chave, fornecedor, qtd_produtos, valor_total, criado_em, "
-          "origem, numero, serie, fornecedor_id, data_emissao, frete, outras, desconto, obs, usuario_id) "
-          "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+          "origem, numero, serie, fornecedor_id, data_emissao, obs, usuario_id, " + ", ".join(_CAMPOS_IMPOSTO) + ") "
+          "VALUES (?,?,?,?,?,?,?,?,?,?,?,?" + ",?" * len(_CAMPOS_IMPOSTO) + ")",
           (chave, forn["nome"], len(itens), total, now(), "manual", numero, serie, forn["id"],
-           emissao, frete, outras, desconto, (d.get("obs") or "").strip() or None,
-           session.get("user_id")), commit=True)
+           emissao, (d.get("obs") or "").strip() or None, session.get("user_id"),
+           *[valores.get(k, 0) for k in _CAMPOS_IMPOSTO]), commit=True)
     registrar_log(session["user_id"], "nota_manual", f"{documento} forn={forn['id']} total={total}")
     return jsonify({"ok": True, "fornecedor": forn["nome"], "total": total, "documento": documento,
                     "produtos_novos": novos, "produtos_atualizados": atualizados,

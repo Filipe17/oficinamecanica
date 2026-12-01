@@ -536,3 +536,10 @@ table.data tbody tr:last-child td { border-bottom: 0; }
 .nm-rodape-total { margin-right: auto; font-size: 13px; color: var(--text-muted, #6b7385); }
 .nm-rodape-total b { font-size: 18px; color: var(--text, #1b2230); margin-left: 6px; }
 @media (max-width: 900px) { .modal--tela .nm-cab { grid-template-columns: 1fr 1fr; } .modal--tela .nm-cab .col-2 { grid-column: span 2; } }
+
+/* Cálculo do imposto (nota sem XML) — mesmo quadro do DANFE */
+.nm-impostos { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px 12px; }
+.nm-impostos input[disabled] { background: var(--surface-2, #f1f4f9); font-weight: 600; }
+.nm-formula { line-height: 1.5; }
+.nm-totais:has(.nm-formula) { grid-template-columns: 1fr auto; }
+@media (max-width: 900px) { .nm-impostos { grid-template-columns: 1fr 1fr; } }
