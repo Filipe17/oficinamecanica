@@ -237,12 +237,12 @@ def criar_fornecedor():
     if not d.get("nome"):
         return jsonify({"erro": "Nome é obrigatório"}), 400
     res = query(
-        "INSERT INTO fornecedores (nome, nome_fantasia, cnpj, ie, telefone, telefone2, "
+        "INSERT INTO fornecedores (nome, nome_fantasia, cnpj, ie, telefone, telefone2, whatsapp, "
         "email, contato, site, endereco, numero, bairro, cidade, estado, cep, "
         "prazo_pagamento, observacoes, criado_em) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (d.get("nome"), d.get("nome_fantasia"), d.get("cnpj"), d.get("ie"),
-         d.get("telefone"), d.get("telefone2"), d.get("email"), d.get("contato"),
+         d.get("telefone"), d.get("telefone2"), d.get("whatsapp"), d.get("email"), d.get("contato"),
          d.get("site"), d.get("endereco"), d.get("numero"), d.get("bairro"),
          d.get("cidade"), d.get("estado"), d.get("cep"),
          d.get("prazo_pagamento"), d.get("observacoes"), now()),
@@ -257,10 +257,10 @@ def editar_fornecedor(fid):
     d = request.get_json(force=True)
     query(
         "UPDATE fornecedores SET nome=?, nome_fantasia=?, cnpj=?, ie=?, telefone=?, "
-        "telefone2=?, email=?, contato=?, site=?, endereco=?, numero=?, bairro=?, "
+        "telefone2=?, whatsapp=?, email=?, contato=?, site=?, endereco=?, numero=?, bairro=?, "
         "cidade=?, estado=?, cep=?, prazo_pagamento=?, observacoes=? WHERE id=?",
         (d.get("nome"), d.get("nome_fantasia"), d.get("cnpj"), d.get("ie"),
-         d.get("telefone"), d.get("telefone2"), d.get("email"), d.get("contato"),
+         d.get("telefone"), d.get("telefone2"), d.get("whatsapp"), d.get("email"), d.get("contato"),
          d.get("site"), d.get("endereco"), d.get("numero"), d.get("bairro"),
          d.get("cidade"), d.get("estado"), d.get("cep"),
          d.get("prazo_pagamento"), d.get("observacoes"), fid),

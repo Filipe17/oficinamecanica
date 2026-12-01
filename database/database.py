@@ -849,7 +849,7 @@ def _migrar_colunas():
     # original só tinha nome/cnpj/telefone/email e o cadastro falhava em banco novo)
     for _col in ("nome_fantasia", "ie", "telefone2", "contato", "site", "endereco",
                  "numero", "bairro", "cidade", "estado", "cep", "prazo_pagamento",
-                 "observacoes"):
+                 "observacoes", "whatsapp"):
         _garantir_coluna("fornecedores", _col, "TEXT")
     # Usadas pelo código mas nunca criadas (em banco novo o lançamento financeiro
     # e as variações de produto falhavam)

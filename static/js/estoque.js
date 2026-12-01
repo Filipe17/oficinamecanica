@@ -118,14 +118,19 @@
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.5rem;margin-bottom:1rem">
             <div>
               <strong style="font-size:1rem">${g.fornecedor}</strong>
-              ${g.telefone ? `<span style="color:var(--text-muted);font-size:.85rem;margin-left:.75rem"><i class="fa-solid fa-phone"></i> ${g.telefone}</span>` : ""}
+              ${g.telefone && g.telefone !== g.whatsapp ? `<span style="color:var(--text-muted);font-size:.85rem;margin-left:.75rem"><i class="fa-solid fa-phone"></i> ${g.telefone}</span>` : ""}
               ${g.email ? `<span style="color:var(--text-muted);font-size:.85rem;margin-left:.75rem"><i class="fa-solid fa-envelope"></i> ${g.email}</span>` : ""}
+              ${g.whatsapp ? `<span style="color:var(--text-muted);font-size:.85rem;margin-left:.75rem"><i class="fa-brands fa-whatsapp" style="color:#16a34a"></i> ${g.whatsapp}</span>` : ""}
             </div>
             <div style="display:flex;gap:.5rem;align-items:center">
               <span style="font-weight:600;color:var(--primary)">${fmt.moeda(g.total_estimado)}</span>
               <button class="btn btn--outline btn--sm" onclick="window.__sugestao.imprimir(${gi})">
                 <i class="fa-solid fa-print"></i> Imprimir
               </button>
+              ${g.fornecedor_id ? `<button class="btn btn--outline btn--sm btn-whats" onclick="window.__sugestao.whats(${gi})"
+                title="${g.whatsapp ? "Abrir conversa no WhatsApp com a lista de itens" : "Cadastre o WhatsApp do fornecedor em Cadastros → Fornecedores"}">
+                <i class="fa-brands fa-whatsapp"></i> WhatsApp
+              </button>` : ""}
               <button class="btn btn--primary btn--sm" onclick="window.__sugestao.cotar(${gi})">
                 <i class="fa-solid fa-paper-plane"></i> Cotar / Email
               </button>
@@ -161,6 +166,7 @@
       _grupos: grupos,
       // O botão "Cotar / Email" é um onclick no HTML: precisa achar a função aqui
       cotar: (gi) => abrirCotacao(gi),
+      whats: (gi) => cotarWhatsApp(grupos[gi]),
       _total_geral: r.total_geral,
       _gerarHtmlPedido(g) {
         const hoje = new Date().toLocaleDateString("pt-BR");
@@ -471,6 +477,27 @@ Esta ação atualiza o estoque atual para os valores contados.`)) return;
     setTimeout(() => input.focus(), 100);
   }
 
+  // Abre o WhatsApp do fornecedor com a mensagem de cotação já escrita
+  function cotarWhatsApp(g, itens = g.itens, extra = {}) {
+    let fone = String(g.whatsapp || "").replace(/\D/g, "");
+    if (!fone) {
+      toast("Fornecedor sem WhatsApp no cadastro. Preencha em Cadastros → Fornecedores.", "warning");
+      return;
+    }
+    if (!(fone.startsWith("55") && fone.length >= 12)) fone = "55" + fone;
+    const empresa = Layout.config?.empresa_nome || "nossa oficina";
+    const saudacao = g.contato ? `Olá, ${String(g.contato).split(" ")[0]}!` : "Olá!";
+    const qtd = (n) => Number(n).toLocaleString("pt-BR", { maximumFractionDigits: 2 });
+    const linhas = itens.map((p) => `• ${qtd(p.sugerido)} × ${p.nome}${p.codigo ? ` (cód. ${p.codigo})` : ""}`).join("\n");
+    const msg = `${saudacao} Aqui é da ${empresa}.\n` +
+      `Gostaria de uma cotação para os itens abaixo:\n\n${linhas}\n\n` +
+      (extra.prazo ? `Prazo desejado: ${extra.prazo}\n` : "") +
+      (extra.obs ? `Obs.: ${extra.obs}\n` : "") +
+      `Pode me passar preço e prazo de entrega? Obrigado!`;
+    if (window.WhatsApp) WhatsApp.abrir(fone, msg);
+    else window.open(`https://wa.me/${fone}?text=${encodeURIComponent(msg)}`, "_blank");
+  }
+
   async function abrirCotacao(gi) {
     const g = window.__sugestao?._grupos?.[gi];
     if (!g) return;
@@ -542,11 +569,26 @@ Esta ação atualiza o estoque atual para os valores contados.`)) return;
        <button class="btn btn--outline" onclick="window.__cotacao.imprimir(${gi})">
          <i class="fa-solid fa-print"></i> Só imprimir
        </button>
+       <button class="btn btn--outline btn-whats" id="cot-whats-btn">
+         <i class="fa-brands fa-whatsapp"></i> Enviar pelo WhatsApp
+       </button>
        <button class="btn btn--primary" id="cot-enviar-btn">
          <i class="fa-solid fa-paper-plane"></i> Enviar por email
        </button>`,
       true
     );
+
+    // WhatsApp com as quantidades ajustadas na janela
+    document.getElementById("cot-whats-btn").onclick = () => {
+      const itensAjustados = itensComHistorico.map((it, idx) => ({
+        ...it,
+        sugerido: parseFloat(document.getElementById(`cot-qtd-${idx}`)?.value || it.sugerido),
+      }));
+      cotarWhatsApp(g, itensAjustados, {
+        prazo: document.getElementById("cot-prazo")?.value.trim(),
+        obs: document.getElementById("cot-obs")?.value.trim(),
+      });
+    };
 
     document.getElementById("cot-enviar-btn").onclick = async () => {
       const email = document.getElementById("cot-email")?.value.trim();

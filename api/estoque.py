@@ -116,6 +116,24 @@ def curva_abc():
     return jsonify({"dados": produtos})
 
 
+def _whatsapp_fornecedor(p):
+    """
+    Número de WhatsApp do fornecedor: o campo WhatsApp do cadastro ou, se
+    vazio, o primeiro telefone que for celular (11 dígitos começando com 9
+    depois do DDD).
+    """
+    import re
+    if (p.get("fornecedor_whats") or "").strip():
+        return p["fornecedor_whats"].strip()
+    for tel in (p.get("fornecedor_tel"), p.get("fornecedor_tel2")):
+        dig = re.sub(r"\D", "", tel or "")
+        if dig.startswith("55") and len(dig) == 13:
+            dig = dig[2:]
+        if len(dig) == 11 and dig[2] == "9":
+            return tel
+    return None
+
+
 @estoque_bp.route("/api/estoque/sugestao-compras", methods=["GET"])
 @login_obrigatorio
 def sugestao_compras():
@@ -130,7 +148,9 @@ def sugestao_compras():
                p.estoque_atual, p.estoque_minimo, p.estoque_maximo,
                p.preco_compra, p.produto_pai_id,
                f.nome AS fornecedor, f.id AS fornecedor_id,
-               f.telefone AS fornecedor_tel, f.email AS fornecedor_email
+               f.telefone AS fornecedor_tel, f.email AS fornecedor_email,
+               f.whatsapp AS fornecedor_whats, f.telefone2 AS fornecedor_tel2,
+               f.contato AS fornecedor_contato
         FROM produtos p
         LEFT JOIN fornecedores f ON f.id = p.fornecedor_id
         WHERE p.estoque_minimo > 0
@@ -171,6 +191,8 @@ def sugestao_compras():
                 "fornecedor_id": p.get("fornecedor_id"),
                 "telefone": p.get("fornecedor_tel"),
                 "email": p.get("fornecedor_email"),
+                "whatsapp": _whatsapp_fornecedor(p),
+                "contato": p.get("fornecedor_contato"),
                 "itens": [],
                 "total_estimado": 0,
             }

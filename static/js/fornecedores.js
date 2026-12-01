@@ -33,6 +33,7 @@
       { nome: "contato",       label: "Nome do Contato/Vendedor" },
       { nome: "telefone",      label: "Telefone", mascara: "telefone" },
       { nome: "telefone2",     label: "Telefone 2", mascara: "telefone" },
+      { nome: "whatsapp",      label: "WhatsApp", mascara: "telefone", placeholder: "Celular para cotação rápida" },
       { nome: "email",         label: "E-mail", tipo: "email" },
       { nome: "site",          label: "Site" },
       // Endereço
