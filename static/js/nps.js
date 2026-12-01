@@ -14,9 +14,9 @@
 
     <div class="card" style="margin-bottom:1rem"><div class="card__body">
       <div class="tabs" id="nps-tabs">
-        <button class="tab active" data-filtro="">Todas</button>
-        <button class="tab" data-filtro="1">Respondidas</button>
-        <button class="tab" data-filtro="0">Aguardando</button>
+        <button class="tab active" data-filtro=""><i class="fa-solid fa-list"></i> Todas</button>
+        <button class="tab" data-filtro="1"><i class="fa-solid fa-comment-dots"></i> Respondidas</button>
+        <button class="tab" data-filtro="0"><i class="fa-solid fa-hourglass-half"></i> Aguardando</button>
       </div>
     </div></div>
 
