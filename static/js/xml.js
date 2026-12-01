@@ -497,6 +497,14 @@
           <div class="nm-total">Valor líquido ao prestador<b id="ns-total">R$ 0,00</b></div>
         </div>
 
+        <div id="ns-guias-bloco" hidden>
+          <h4 class="nm-titulo"><label style="display:flex;align-items:center;gap:8px;cursor:pointer;font:inherit">
+            <input type="checkbox" id="ns-guias-gerar" checked> <i class="fa-solid fa-landmark"></i> Lançar as guias dos impostos retidos no Financeiro</label></h4>
+          <p class="text-muted" style="margin:-4px 0 8px;font-size:12px">O que a oficina reteve ela recolhe ao governo. Confira os vencimentos
+            (o do ISS muda de cidade para cidade).</p>
+          <div id="ns-guias"></div>
+        </div>
+
         <h4 class="nm-titulo"><label style="display:flex;align-items:center;gap:8px;cursor:pointer;font:inherit">
           <input type="checkbox" id="ns-gerar" checked> <i class="fa-solid fa-file-invoice-dollar"></i> Gerar conta a pagar ao prestador</label></h4>
         <div id="ns-fin">
@@ -540,6 +548,28 @@
       if (info) info.innerHTML = Math.abs(soma - liquido()) > 0.009
         ? `<span style="color:var(--danger,#dc2626)">A soma das parcelas (${fmt.moeda(soma)}) está diferente do líquido a pagar.</span>` : "";
     }
+    // Guias das retenções (ISS só se retido; PIS/COFINS/CSLL numa guia só)
+    const GUIAS = [["iss", "ISS retido (guia da prefeitura)"], ["irrf", "IRRF retido (DARF 1708)"],
+                   ["inss", "INSS retido (DCTFWeb)"], ["csrf", "PIS/COFINS/CSLL retidos (DARF 5952)"]];
+    let vencSugeridos = {}, vencEditados = {};
+    async function sugerirVencimentos() {
+      try { vencSugeridos = await API.get(`/api/xml/nota-servico/guias?emissao=${$("ns-emissao").value}`); } catch (_) { vencSugeridos = {}; }
+      desenharGuias();
+    }
+    function valoresGuias() {
+      return { iss: $("ns-retido").value === "1" ? num($("ns-iss").value) : 0, irrf: num($("ns-ir").value), inss: num($("ns-inss").value),
+               csrf: num($("ns-pis").value) + num($("ns-cofins").value) + num($("ns-csll").value) };
+    }
+    function desenharGuias() {
+      const v = valoresGuias();
+      const ativas = GUIAS.filter(([k]) => v[k] > 0);
+      $("ns-guias-bloco").hidden = !ativas.length;
+      $("ns-guias").innerHTML = ativas.length ? `<table class="data nm-parc"><thead><tr><th>Guia</th><th class="text-right">Valor</th><th>Vencimento</th></tr></thead><tbody>
+        ${ativas.map(([k, nome]) => `<tr><td>${nome}</td><td class="text-right">${fmt.moeda(v[k])}</td>
+          <td><input type="date" class="ns-guia-venc" data-k="${k}" value="${vencEditados[k] || vencSugeridos[k] || ""}"></td></tr>`).join("")}
+        </tbody></table>` : "";
+    }
+
     function recalcular() {
       if (!issManual) $("ns-iss").value = (Math.round(num($("ns-valor").value) * num($("ns-aliq").value)) / 100).toFixed(2);
       const l = liquido();
@@ -548,6 +578,7 @@
       $("ns-total-rodape").textContent = fmt.moeda(l);
       if (!parcelasEditadas) gerarParcelas();
       conferir();
+      desenharGuias();
     }
     $("ns-iss").addEventListener("input", () => { issManual = true; recalcular(); });
     ["ns-valor", "ns-aliq", "ns-ir", "ns-inss", "ns-pis", "ns-cofins", "ns-csll"].forEach((id) => $(id).addEventListener("input", recalcular));
@@ -555,6 +586,10 @@
     ["ns-nparc", "ns-venc1", "ns-intervalo"].forEach((id) => $(id).addEventListener("input", () => { gerarParcelas(); conferir(); }));
     $("ns-parcelas").addEventListener("input", () => { parcelasEditadas = true; conferir(); });
     $("ns-gerar").onchange = () => { $("ns-fin").hidden = !$("ns-gerar").checked; };
+    $("ns-guias").addEventListener("input", (e) => { if (e.target.dataset.k) vencEditados[e.target.dataset.k] = e.target.value; });
+    $("ns-guias-gerar").onchange = () => { $("ns-guias").hidden = !$("ns-guias-gerar").checked; };
+    $("ns-emissao").addEventListener("change", () => { vencEditados = {}; sugerirVencimentos(); });
+    sugerirVencimentos();
     $("ns-forn").onchange = () => document.querySelectorAll(".ns-novo").forEach((el) => { el.hidden = $("ns-forn").value !== "novo"; });
     recalcular();
 
@@ -575,6 +610,8 @@
         iss_retido: $("ns-retido").value === "1",
         ret_ir: num($("ns-ir").value), ret_inss: num($("ns-inss").value), ret_pis: num($("ns-pis").value),
         ret_cofins: num($("ns-cofins").value), ret_csll: num($("ns-csll").value),
+        gerar_guias: $("ns-guias-gerar").checked,
+        guias_vencimentos: Object.fromEntries([...document.querySelectorAll(".ns-guia-venc")].map((i) => [i.dataset.k, i.value])),
         financeiro: $("ns-gerar").checked ? {
           gerar: true, forma_pagamento: $("ns-forma").value,
           parcelas: [...document.querySelectorAll("#ns-parcelas tbody tr")].map((tr) => ({
@@ -589,7 +626,8 @@
         document.getElementById("xml-resultado").innerHTML = `
           <div class="xml-ok"><i class="fa-solid fa-circle-check"></i>
             <div><b>${esc(r.documento)} — ${esc(r.fornecedor)}</b> lançada.<br>
-            Serviço ${fmt.moeda(r.valor)} · líquido a pagar ${fmt.moeda(r.liquido)}${r.contas_a_pagar ? ` · ${r.contas_a_pagar} conta(s) a pagar no Financeiro` : ""}.</div></div>`;
+            Serviço ${fmt.moeda(r.valor)} · líquido a pagar ${fmt.moeda(r.liquido)}${r.contas_a_pagar ? ` · ${r.contas_a_pagar} conta(s) a pagar no Financeiro` : ""}.
+            ${(r.guias || []).length ? `<br><small>Guias lançadas: ${r.guias.map((g) => `${g.nome} ${fmt.moeda(g.valor)} vence ${fmt.data(g.vencimento)}`).join(" · ")}</small>` : ""}</div></div>`;
         carregarHistorico();
       } catch (e) { toast(e.message, "error"); btn.disabled = false; }
     };

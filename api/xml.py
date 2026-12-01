@@ -448,6 +448,26 @@ def nota_manual():
 # =========================================================================
 # Nota de SERVIÇO recebida de terceiros (NFS-e: retífica, torno, guincho...)
 # =========================================================================
+# Guias dos impostos retidos na nota de serviço (a oficina recolhe ao governo)
+GUIAS_RETENCAO = (
+    ("iss", "ISS retido (guia da prefeitura)", 10),
+    ("irrf", "IRRF retido (DARF 1708)", 20),
+    ("inss", "INSS retido (DCTFWeb)", 20),
+    ("csrf", "PIS/COFINS/CSLL retidos (DARF 5952)", 20),
+)
+
+
+def _vencimento_guia(emissao, dia):
+    """Dia 'dia' do mês seguinte à emissão; caindo em fim de semana, volta para sexta."""
+    from datetime import date, timedelta
+    d = date.fromisoformat(emissao)
+    ano, mes = (d.year + 1, 1) if d.month == 12 else (d.year, d.month + 1)
+    v = date(ano, mes, dia)
+    while v.weekday() >= 5:
+        v -= timedelta(days=1)
+    return v.isoformat()
+
+
 def _servicos_terceiros_ativo():
     r = query("SELECT valor FROM configuracoes WHERE chave='servicos_terceiros_ativo'", fetchone=True)
     return (r or {}).get("valor") == "1"
@@ -530,6 +550,19 @@ def nota_servico():
                   (nome_novo.upper(), (d.get("fornecedor_cnpj") or "").strip() or None, now()), commit=True)
         forn = {"id": r["_lastid"], "nome": nome_novo.upper()}
 
+    # Guias das retenções: uma conta a pagar por guia (vencimento editável na tela)
+    retidos = {"iss": valor_iss if iss_retido else 0, "irrf": ret["ret_ir"], "inss": ret["ret_inss"],
+               "csrf": round(ret["ret_pis"] + ret["ret_cofins"] + ret["ret_csll"], 2)}
+    guias = []
+    if d.get("gerar_guias"):
+        vencs = d.get("guias_vencimentos") or {}
+        for chave, nome, dia in GUIAS_RETENCAO:
+            if retidos[chave] > 0:
+                venc = str(vencs.get(chave) or "")[:10] or _vencimento_guia(emissao, dia)
+                if not re.match(r"^\d{4}-\d{2}-\d{2}$", venc):
+                    return jsonify({"erro": f"Vencimento inválido na guia: {nome}"}), 400
+                guias.append((nome, round(retidos[chave], 2), venc))
+
     documento = f"NFS-e {numero}" + (f" ({os_num})" if os_num else "")
     contas = []
     if parcelas:
@@ -537,6 +570,13 @@ def nota_servico():
         query(f"UPDATE financeiro SET categoria='Custo - Serviços de terceiros', os_id=? "
               f"WHERE id IN ({','.join('?' * len(ids))})", (os_id, *ids), commit=True)
         contas = ids
+
+    for nome, valor_guia, venc in guias:
+        # O retido faz parte do custo do serviço (líquido ao prestador + guias = valor do serviço)
+        query("INSERT INTO financeiro (tipo, descricao, os_id, valor, vencimento, forma_pagamento, categoria, status, "
+              "num_parcela, total_parcelas, criado_em) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+              ("pagar", f"{nome} — {documento} — {forn['nome']}", os_id, valor_guia, venc, "boleto",
+               "Custo - Serviços de terceiros", "aberto", 1, 1, now()), commit=True)
 
     query("INSERT INTO xml_importacoes (chave, fornecedor, qtd_produtos, valor_total, criado_em, origem, numero, "
           "fornecedor_id, data_emissao, obs, usuario_id, os_id, codigo_verificacao, descricao, aliquota_iss, "
@@ -548,7 +588,19 @@ def nota_servico():
            ret["ret_ir"], ret["ret_inss"], ret["ret_pis"], ret["ret_cofins"], ret["ret_csll"], liquido), commit=True)
     registrar_log(session["user_id"], "nota_servico", f"{documento} forn={forn['id']} valor={valor}")
     return jsonify({"ok": True, "documento": documento, "fornecedor": forn["nome"], "valor": valor,
-                    "liquido": liquido, "contas_a_pagar": len(contas)})
+                    "liquido": liquido, "contas_a_pagar": len(contas),
+                    "guias": [{"nome": n, "valor": v, "vencimento": ve} for n, v, ve in guias]})
+
+
+@xml_bp.route("/api/xml/nota-servico/guias", methods=["GET"])
+@login_obrigatorio
+def nota_servico_guias():
+    """Vencimentos sugeridos das guias para a data de emissão informada."""
+    emissao = (request.args.get("emissao") or "")[:10]
+    try:
+        return jsonify({c: _vencimento_guia(emissao, dia) for c, _, dia in GUIAS_RETENCAO})
+    except Exception:
+        return jsonify({"erro": "Data de emissão inválida"}), 400
 
 
 # =========================================================================
