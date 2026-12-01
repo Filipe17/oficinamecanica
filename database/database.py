@@ -854,6 +854,12 @@ def _migrar_colunas():
     # Usadas pelo código mas nunca criadas (em banco novo o lançamento financeiro
     # e as variações de produto falhavam)
     _garantir_coluna("financeiro", "categoria", "TEXT")            # categoria da DRE
+    # Histórico de notas de compra: também guarda as notas lançadas sem XML
+    for _col, _tipo in (("origem", "TEXT DEFAULT 'xml'"), ("numero", "TEXT"), ("serie", "TEXT"),
+                        ("fornecedor_id", "INTEGER"), ("data_emissao", "TEXT"), ("frete", "REAL DEFAULT 0"),
+                        ("outras", "REAL DEFAULT 0"), ("desconto", "REAL DEFAULT 0"), ("obs", "TEXT"),
+                        ("usuario_id", "INTEGER")):
+        _garantir_coluna("xml_importacoes", _col, _tipo)
     _garantir_coluna("produtos", "produto_pai_id", "INTEGER")      # variação -> produto pai
     _garantir_coluna("produtos", "variacao_atributo", "TEXT")      # ex.: "Cor: Preto"
     # PDF (DANFE/DANFCE/DANFSE) devolvido pelo provedor fiscal, em base64

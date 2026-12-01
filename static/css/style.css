@@ -506,3 +506,20 @@ table.data tbody tr:last-child td { border-bottom: 0; }
 .stat-mini span { font-size: 18px; font-weight: 700; line-height: 1.2; }
 .stat-mini label { font-size: 12px; color: var(--text-muted, #6b7385); }
 .btn-whats { color: #16a34a; border-color: #16a34a; }
+
+/* Nota de compra sem XML */
+.nm-sem-xml { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 14px; padding: 12px 14px; border: 1px dashed var(--border, #cfd5e1); border-radius: 10px; }
+.nm-sem-xml i { color: var(--primary); margin-right: 4px; }
+.nm-titulo { margin: 18px 0 10px; font-size: 14px; }
+.nm-titulo i { color: var(--primary); margin-right: 4px; }
+.nm-cab { grid-template-columns: repeat(4, 1fr); }
+.nm-itens input, .nm-parc input { width: 100%; padding: 7px 9px; border: 1px solid var(--border); border-radius: var(--radius-sm, 6px); background: var(--surface); color: var(--text); font: inherit; font-size: 13px; }
+.nm-itens input:focus, .nm-parc input:focus { outline: none; border-color: var(--primary); }
+.nm-tag { display: block; font-size: 11px; margin-top: 3px; }
+.nm-tag--ok { color: #047857; }
+.nm-tag--novo { color: #b45309; }
+.nm-totais { display: grid; grid-template-columns: repeat(3, 1fr) 1.2fr; gap: 12px; align-items: end; margin-top: 14px; }
+.nm-total { text-align: right; font-size: 13px; color: var(--text-muted, #6b7385); }
+.nm-total b { display: block; font-size: 20px; color: var(--text, #1b2230); }
+.nm-parc { margin-top: 8px; }
+@media (max-width: 760px) { .nm-cab, .nm-totais { grid-template-columns: 1fr 1fr; } }
