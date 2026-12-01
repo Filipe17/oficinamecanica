@@ -203,8 +203,9 @@
           <div class="field"><label>Número da nota *</label><input id="nm-numero" inputmode="numeric"></div>
           <div class="field"><label>Série</label><input id="nm-serie" inputmode="numeric" value="1"></div>
           <div class="field"><label>Data de emissão *</label><input id="nm-emissao" type="date" value="${hojeIso()}"></div>
-          <div class="field col-2"><label>Chave de acesso <span class="text-muted" style="font-weight:400">(opcional — pode ler o código de barras do DANFE)</span></label>
-            <input id="nm-chave" inputmode="numeric" maxlength="60" placeholder="44 números">
+          <div class="field col-2"><label>Chave de acesso <span class="text-muted" style="font-weight:400">(opcional)</span></label>
+            <input id="nm-chave" inputmode="numeric" maxlength="60" placeholder="44 números — dá para ler o código de barras do DANFE"
+              title="Opcional. Digite os 44 números ou leia o código de barras do DANFE com o leitor">
             <small class="text-muted" id="nm-chave-info"></small></div>
         </div>
 

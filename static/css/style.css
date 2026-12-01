@@ -543,3 +543,4 @@ table.data tbody tr:last-child td { border-bottom: 0; }
 .nm-formula { line-height: 1.5; }
 .nm-totais:has(.nm-formula) { grid-template-columns: 1fr auto; }
 @media (max-width: 900px) { .nm-impostos { grid-template-columns: 1fr 1fr; } }
+.nm-cab .field label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
