@@ -340,6 +340,20 @@
         </div>
       </div>
 
+      <h3 style="margin:22px 0 4px;font-size:15px">Suporte DevSystem</h3>
+      <p class="text-muted" style="margin:0 0 12px;font-size:13px">
+        Liga a tela <b>Suporte ao Sistema</b> ao painel da DevSystem: por ela a oficina abre OS de suporte, desenvolvimento,
+        financeiro, RH etc. e acompanha as respostas. O endereço e a chave são fornecidos pela DevSystem.
+      </p>
+      <div class="form-grid">
+        <div class="field"><label>Endereço do suporte</label>
+          <input name="suporte_url" value="${c.suporte_url || ""}" placeholder="https://..."></div>
+        <div class="field"><label>Chave de integração</label>
+          <input name="suporte_token" type="password" value="${c.suporte_token || ""}" placeholder="Cole aqui a chave fornecida pela DevSystem" autocomplete="new-password" style="font-family:monospace"></div>
+        <div class="field col-2"><button type="button" class="btn btn--ghost btn--sm" id="cfg-suporte-testar">
+          <i class="fa-solid fa-plug"></i> Testar conexão</button> <small class="text-muted" id="cfg-suporte-res">Salve antes de testar.</small></div>
+      </div>
+
       <h3 style="margin:22px 0 4px;font-size:15px">Backup do Banco de Dados</h3>
       <p class="text-muted" style="margin:0 0 12px;font-size:13px">
         O sistema gera um backup automático todos os dias às 23h (horário de Brasília) e mantém os últimos 7 arquivos no servidor.
@@ -404,6 +418,17 @@
   `);
 
   const form = document.getElementById("cfg-form");
+  // Suporte DevSystem: testa a ligação com o painel (usa o que já está salvo)
+  document.getElementById("cfg-suporte-testar")?.addEventListener("click", async () => {
+    const res = document.getElementById("cfg-suporte-res");
+    res.textContent = "Testando…";
+    try {
+      const r = await API.get("/api/suporte/status");
+      res.innerHTML = !r.configurado ? "Preencha o endereço e a chave e clique em Salvar configurações."
+        : r.conectado ? `<span style="color:#16a34a"><i class="fa-solid fa-circle-check"></i> Conectado como <b>${r.cliente || "cliente"}</b></span>`
+        : `<span style="color:#dc2626"><i class="fa-solid fa-triangle-exclamation"></i> ${r.erro || "Sem conexão"}</span>`;
+    } catch (e) { res.textContent = e.message; }
+  });
   const campo = (nome) => form.querySelector(`[name="${nome}"]`);
 
   // Aplica máscaras ao digitar
@@ -524,6 +549,8 @@
       fidelidade_minimo_resgate: val("fidelidade_minimo_resgate"),
       modulo_nfe: val("modulo_nfe"),
       servicos_terceiros_ativo: val("servicos_terceiros_ativo"),
+      suporte_url: val("suporte_url"),
+      suporte_token: val("suporte_token"),
       nfce_ativo: val("nfce_ativo"),
       nfce_serie: val("nfce_serie"),
       nfce_ambiente: val("nfce_ambiente"),

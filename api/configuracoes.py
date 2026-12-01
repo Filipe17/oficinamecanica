@@ -24,6 +24,8 @@ CHAVES = ["empresa_nome", "empresa_cnpj", "empresa_telefone", "empresa_cep",
           "modo_financeiro", "modulo_nfe",
           # Notas de serviço recebidas de terceiros (retífica, guincho...): "1" liga
           "servicos_terceiros_ativo",
+          # Suporte DevSystem: endereço do SysAdmin e chave de integração do cliente
+          "suporte_url", "suporte_token",
           # NFC-e (cupom fiscal das peças) — certificado e CSC ficam na BrasilNFe
           "nfce_serie", "nfce_ativo", "nfce_ambiente",
           # Provedor fiscal (BrasilNFe faz assinatura/transmissão de NFC-e, NF-e e NFS-e)
@@ -56,7 +58,7 @@ CHAVES = ["empresa_nome", "empresa_cnpj", "empresa_telefone", "empresa_cep",
 SEGREDOS = {"smtp_senha", "nfe_token", "nfse_token", "boleto_token",
             "boleto_banco_credenciais", "nfe_certificado_pfx", "nfce_certificado_pfx",
             "nfe_certificado_senha", "nfce_csc", "brasilnfe_token",
-            "push_vapid_privada"}
+            "push_vapid_privada", "suporte_token"}
 MASCARA = "••••••••"
 
 # Limite da logo em base64 (~400 KB de imagem) para não inchar o banco/respostas.

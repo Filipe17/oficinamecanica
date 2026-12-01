@@ -548,3 +548,18 @@ table.data tbody tr:last-child td { border-bottom: 0; }
 /* Nota de serviço recebida */
 .nm-sem-xml + .nm-sem-xml { margin-top: 8px; }
 .modal--tela .nm textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); font: inherit; font-size: 13px; background: var(--surface); color: var(--text); }
+
+/* Suporte ao Sistema (OS com a DevSystem) */
+.sp-aviso { margin-bottom: 14px; padding: 12px 14px; border-radius: 10px; background: #fff7ed; color: #9a3412; font-size: 13px; }
+.sp-info { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.sp-descricao { padding: 12px 14px; border-radius: 10px; background: var(--surface-2, #f1f4f9); font-size: 13px; line-height: 1.5; margin-bottom: 12px; }
+.sp-conversa { max-height: 340px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+.sp-msg { max-width: 85%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); font-size: 13px; }
+.sp-msg--eu { align-self: flex-end; background: var(--primary-soft, #e0f2f1); border-color: transparent; }
+.sp-msg--admin { align-self: flex-start; background: var(--surface); }
+.sp-msg--sistema { align-self: center; background: var(--surface-2, #f1f4f9); font-size: 12px; color: var(--text-muted, #6b7385); }
+.sp-msg-cab { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+.sp-msg-cab span { font-weight: 400; color: var(--text-muted, #6b7385); }
+.sp-anexos { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.sp-anexos img { width: 110px; height: 80px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); }
+.btn:disabled { opacity: .55; cursor: not-allowed; }

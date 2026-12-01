@@ -49,6 +49,7 @@
 
 ## ✅ Extras já entregues
 
+- **Suporte ao Sistema** — tela própria (separada da OS da oficina) para abrir OS com a DevSystem por departamento (Suporte, Desenvolvimento, Financeiro, RH...), com prints e conversa; as OS chegam no SysAdmin. Configurar em Configurações → Suporte DevSystem (endereço + chave gerada no SysAdmin). Acesso padrão: só administrador.
 - **Data da última alteração** — coluna *Atualizado em* nas listagens (clientes, veículos, produtos, serviços, OS, orçamentos e financeiro) e linha *Última alteração* nos formulários (inclui agendamentos), preenchida automaticamente pelo banco.
 
 ---

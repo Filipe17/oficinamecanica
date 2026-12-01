@@ -36,6 +36,7 @@
     cheques:       "Cheques",
     usuarios:      "Usuários",
     logs:          "Logs",
+    suporte:       "Suporte ao Sistema (DevSystem)",
   };
   const ROTULO_PERFIL = {
     gerente: "Gerente", atendente: "Atendente", mecanico: "Mecânico",

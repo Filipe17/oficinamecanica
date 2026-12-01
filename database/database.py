@@ -930,6 +930,7 @@ MODULOS_PERMISSAO = [
     "financeiro", "cobrancas", "mala_direta", "pdv", "caixa",
     "relatorios", "notas_fiscais", "agendamentos", "lembretes", "nps",
     "cartao", "cheques", "usuarios", "logs",
+    "suporte",   # OS de Suporte ao Sistema (DevSystem): padrão só o administrador
 ]
 
 _PERMISSOES_PADRAO = {

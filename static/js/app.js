@@ -331,6 +331,7 @@ const MENU = [
     { id: "cheques", nome: "Cheques", icone: "fa-money-check" },
     { id: "usuarios", nome: "Usuários", icone: "fa-user-gear" },
     { id: "permissoes", nome: "Permissões", icone: "fa-user-shield" },
+    { id: "suporte", nome: "Suporte ao Sistema", icone: "fa-headset" },
     { id: "configuracoes", nome: "Configurações", icone: "fa-gear" },
     { id: "logs", nome: "Logs", icone: "fa-clipboard-list" },
   ]},
@@ -345,6 +346,7 @@ const MODULO_DO_ITEM = {
   servicos: "servicos", produtos: "produtos", fornecedores: "fornecedores", estoque: "estoque", xml: "xml",
   financeiro: "financeiro", cobrancas: "cobrancas", mala_direta: "mala_direta", caixa: "caixa",
   relatorios: "relatorios", notas_fiscais: "notas_fiscais", cartao: "cartao", cheques: "cheques", usuarios: "usuarios", logs: "logs",
+  suporte: "suporte",
 };
 
 /* ---------------------- Layout: monta a "casca" da página ---------------------- */
@@ -409,6 +411,7 @@ const Layout = {
         financeiro: "financeiro", cobrancas: "financeiro", mala_direta: "financeiro",
         relatorios: "relatorios", notas_fiscais: "notas_fiscais", caixa: "caixa",
         cartao: "cartao", cheques: "cheques", usuarios: "usuarios", logs: "logs",
+        suporte: "suporte",
       };
       const modulo = MODULO_PAGINA[paginaAtiva];
       if (modulo && (this.permissoes[modulo] || 0) === 0) {

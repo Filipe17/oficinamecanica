@@ -52,6 +52,7 @@ from api.conciliacao import conciliacao_bp
 from api.fidelidade import fidelidade_bp
 from api.assinaturas import assinaturas_bp
 from api.push import push_bp
+from api.suporte import suporte_bp
 
 # Diretórios base
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -124,7 +125,7 @@ app.config.update(
 # Registro dos Blueprints (cada módulo cuida de um domínio)
 for bp in (usuarios_bp, clientes_bp, veiculos_bp, produtos_bp, estoque_bp,
            os_bp, financeiro_bp, pdv_bp, xml_bp, relatorios_bp, dre_bp, nfe_bp, agendamentos_bp, boletos_bp, cartao_bp, cheques_bp, permissoes_bp, nps_bp,
-           configuracoes_bp, caixa_bp, servicos_bp, recuperar_senha_bp, conta_cliente_bp, conciliacao_bp, fidelidade_bp, assinaturas_bp, push_bp):
+           configuracoes_bp, caixa_bp, servicos_bp, recuperar_senha_bp, conta_cliente_bp, conciliacao_bp, fidelidade_bp, assinaturas_bp, push_bp, suporte_bp):
     app.register_blueprint(bp)
 
 
@@ -158,6 +159,7 @@ _MODULO_API = [
     ("/api/notas", "notas_fiscais"),
     ("/api/agendamentos", "agendamentos"),
     ("/api/nps", "nps"),
+    ("/api/suporte", "suporte"),
     ("/api/lembretes", "agendamentos"),
     ("/api/garantias", "agendamentos"),
     ("/api/usuarios", "usuarios"),
@@ -170,6 +172,7 @@ _MODULO_PAGINA = {
     "servicos": "servicos", "produtos": "produtos", "etiquetas": "produtos", "fornecedores": "fornecedores", "estoque": "estoque",
     "xml": "xml", "financeiro": "financeiro", "cobrancas": "financeiro", "mala_direta": "financeiro",
     "pdv": "pdv", "caixa": "caixa", "relatorios": "relatorios", "notas_fiscais": "notas_fiscais", "agendamentos": "agendamentos", "lembretes": "lembretes", "garantias": "agendamentos", "nps": "nps", "cartao": "cartao", "cheques": "cheques", "usuarios": "usuarios", "logs": "logs",
+    "suporte": "suporte",
 }
 _SEMPRE_LIBERADO = ("/api/me", "/api/logout", "/api/login", "/api/health", "/", "/login")
 
