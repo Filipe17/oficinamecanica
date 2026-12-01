@@ -24,6 +24,8 @@ CHAVES = ["empresa_nome", "empresa_cnpj", "empresa_telefone", "empresa_cep",
           "modo_financeiro", "modulo_nfe",
           # Notas de serviço recebidas de terceiros (retífica, guincho...): "1" liga
           "servicos_terceiros_ativo",
+          # Preço de compra na entrada de nota: "real" (rateia frete/IPI/ST) ou "nota"
+          "custo_entrada",
           # Suporte DevSystem: endereço do SysAdmin e chave de integração do cliente
           "suporte_url", "suporte_token",
           # NFC-e (cupom fiscal das peças) — certificado e CSC ficam na BrasilNFe

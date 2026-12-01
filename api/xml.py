@@ -49,14 +49,26 @@ def _parse_nfe(conteudo_xml):
         prod = det.find("nfe:prod", NS)
         if prod is None:
             continue
+        num = lambda el, tag: float(_texto(el, tag, "0") or 0)
+        imposto = det.find("nfe:imposto", NS)
+        ipi = num(imposto, "nfe:IPI/nfe:IPITrib/nfe:vIPI") if imposto is not None else 0.0
+        st = 0.0
+        if imposto is not None:
+            for grupo in imposto.findall("nfe:ICMS/*", NS):
+                st += num(grupo, "nfe:vICMSST")
+        qtd = num(prod, "nfe:qCom")
         itens.append({
             "codigo": _texto(prod, "nfe:cProd"),
             "ean": _texto(prod, "nfe:cEAN"),
             "nome": _texto(prod, "nfe:xProd"),
             "ncm": _texto(prod, "nfe:NCM"),
             "cfop": _texto(prod, "nfe:CFOP"),
-            "quantidade": float(_texto(prod, "nfe:qCom", "0") or 0),
-            "valor_unitario": float(_texto(prod, "nfe:vUnCom", "0") or 0),
+            "quantidade": qtd,
+            "valor_unitario": num(prod, "nfe:vUnCom"),
+            # parte do item no frete, seguro, outras, desconto e impostos por fora
+            "valor_produto": num(prod, "nfe:vProd") or round(qtd * num(prod, "nfe:vUnCom"), 2),
+            "extras": num(prod, "nfe:vFrete") + num(prod, "nfe:vSeg") + num(prod, "nfe:vOutro")
+                      + ipi + st - num(prod, "nfe:vDesc"),
         })
 
     icmstot = infnfe.find("nfe:total/nfe:ICMSTot", NS)
@@ -83,11 +95,39 @@ def _parse_nfe(conteudo_xml):
     # Forma de pagamento (tPag da NF-e)
     tpag = _texto(infnfe.find("nfe:pag/nfe:detPag", NS), "nfe:tPag")
 
+    # Se o fornecedor não ratear algum valor nos itens, a diferença para o total
+    # da nota é distribuída proporcionalmente ao valor de cada item.
+    extras_nota = (impostos["frete"] + impostos["seguro"] + impostos["outras"]
+                   + impostos["valor_ipi"] + impostos["valor_icms_st"] - impostos["desconto"])
+    _ratear(itens, extras_nota - sum(i["extras"] for i in itens))
+    for i in itens:
+        i["custo_unitario"] = round((i["valor_produto"] + i["extras"]) / i["quantidade"], 4) if i["quantidade"] else i["valor_unitario"]
+
     return {"chave": chave, "fornecedor": fornecedor, "cnpj": cnpj,
             "itens": itens, "valor_total": valor_total,
             "numero": (_texto(ide, "nfe:nNF") or "").lstrip("0") or None,
             "serie": _texto(ide, "nfe:serie") or None, "emissao": emissao or None,
             "duplicatas": duplicatas, "tpag": tpag, "impostos": impostos}
+
+
+def _ratear(itens, valor):
+    """Distribui 'valor' entre os itens proporcionalmente ao valor_produto (centavo vai no maior item)."""
+    if abs(valor) < 0.005 or not itens:
+        return
+    base = sum(i["valor_produto"] for i in itens) or 0
+    if base <= 0:
+        return
+    feito = 0.0
+    for i in itens:
+        parte = round(valor * i["valor_produto"] / base, 2)
+        i["extras"] += parte
+        feito += parte
+    max(itens, key=lambda i: i["valor_produto"])["extras"] += round(valor - feito, 2)
+
+
+def _usar_custo_real():
+    r = query("SELECT valor FROM configuracoes WHERE chave='custo_entrada'", fetchone=True)
+    return (r or {}).get("valor") != "nota"
 
 
 # Totais do quadro "Cálculo do imposto" guardados no histórico de notas
@@ -173,7 +213,9 @@ def importar():
             return jsonify({"erro": f"A nota {dados['numero']} deste fornecedor já foi lançada"}), 409
 
     novos, atualizados = 0, 0
+    custo_real = _usar_custo_real()
     for it in dados["itens"]:
+        it["preco_compra"] = it["custo_unitario"] if custo_real else it["valor_unitario"]
         # Procura produto por EAN ou código
         existente = None
         if it["ean"] and it["ean"] not in ("SEM GTIN", ""):
@@ -186,7 +228,7 @@ def importar():
         if existente:
             # Atualiza preço de compra e dá entrada no estoque
             query("UPDATE produtos SET preco_compra=?, fornecedor_id=? WHERE id=?",
-                  (it["valor_unitario"], fornecedor_id, existente["id"]), commit=True)
+                  (it["preco_compra"], fornecedor_id, existente["id"]), commit=True)
             movimentar_estoque(existente["id"], "entrada", it["quantidade"],
                                origem="xml", documento=dados["chave"])
             atualizados += 1
@@ -197,7 +239,7 @@ def importar():
                 "preco_compra, preco_venda, estoque_atual, criado_em) "
                 "VALUES (?,?,?,?,?,?,?,?,?,?)",
                 (it["codigo"], it["ean"], it["nome"], it["ncm"], it["cfop"],
-                 fornecedor_id, it["valor_unitario"], it["valor_unitario"],
+                 fornecedor_id, it["preco_compra"], it["preco_compra"],
                  0, now()), commit=True)
             movimentar_estoque(r["_lastid"], "entrada", it["quantidade"],
                                origem="xml", documento=dados["chave"])
@@ -235,6 +277,9 @@ def importar():
         "produtos_atualizados": atualizados,
         "total_itens": len(dados["itens"]),
         "contas_a_pagar": contas,
+        "custo_real": custo_real,
+        "custos": [{"nome": i["nome"], "valor_unitario": i["valor_unitario"], "preco_compra": round(i["preco_compra"], 2)}
+                   for i in dados["itens"]],
     })
 
 
@@ -360,16 +405,24 @@ def nota_manual():
 
     documento = f"NF {numero}" + (f"/{serie}" if serie else "")
     novos = atualizados = 0
+    # Custo real: frete, seguro, outras, ST e IPI menos desconto, rateados pelo valor de cada item
+    custo_real = _usar_custo_real()
+    for it in itens:
+        it["valor_produto"], it["extras"] = it["subtotal"], 0.0
+    if custo_real:
+        _ratear(itens, frete + imp["seguro"] + outras + imp["valor_icms_st"] + imp["valor_ipi"] - desconto)
+    for it in itens:
+        it["preco_compra"] = round((it["valor_produto"] + it["extras"]) / it["quantidade"], 4) if custo_real else it["valor_unitario"]
     for it in itens:
         if it["produto_id"]:
             query("UPDATE produtos SET preco_compra=?, fornecedor_id=? WHERE id=?",
-                  (it["valor_unitario"], forn["id"], it["produto_id"]), commit=True)
+                  (it["preco_compra"], forn["id"], it["produto_id"]), commit=True)
             atualizados += 1
         else:
             r = query("INSERT INTO produtos (codigo, nome, fornecedor_id, preco_compra, preco_venda, "
                       "estoque_atual, criado_em) VALUES (?,?,?,?,?,?,?)",
-                      (it["codigo"], it["nome"].upper(), forn["id"], it["valor_unitario"],
-                       it["valor_unitario"], 0, now()), commit=True)
+                      (it["codigo"], it["nome"].upper(), forn["id"], it["preco_compra"],
+                       it["preco_compra"], 0, now()), commit=True)
             it["produto_id"] = r["_lastid"]
             novos += 1
         movimentar_estoque(it["produto_id"], "entrada", it["quantidade"],

@@ -98,6 +98,8 @@
             <div>Fornecedor: ${r.fornecedor || "-"}</div>
             <div>${r.total_itens} itens — ${r.produtos_novos} novos, ${r.produtos_atualizados} atualizados</div>
             ${(r.contas_a_pagar || []).length ? `<div>Contas a pagar: ${r.contas_a_pagar.map((c) => `${fmt.data(c.vencimento)} ${fmt.moeda(c.valor)}`).join(" · ")}</div>` : ""}
+            ${r.custo_real && (r.custos || []).some((c) => Math.abs(c.preco_compra - c.valor_unitario) > 0.004)
+              ? `<div><small>Preço de compra com frete e impostos rateados: ${r.custos.slice(0, 4).map((c) => `${c.nome} ${fmt.moeda(c.preco_compra)}`).join(" · ")}${r.custos.length > 4 ? "…" : ""}</small></div>` : ""}
           </div>
         </div>`;
       toast("XML importado");
@@ -226,7 +228,8 @@
         <datalist id="nm-dl">${_produtos.map((x) => `<option value="${esc(x.nome)}">${esc(x.codigo || "")}</option>`).join("")}</datalist>
         <div class="table-wrap"><table class="data nm-itens">
           <thead><tr><th>Produto</th><th style="width:110px">Código</th><th style="width:90px">Qtd *</th>
-            <th style="width:120px">Valor unit. *</th><th style="width:110px" class="text-right">Subtotal</th><th style="width:40px"></th></tr></thead>
+            <th style="width:120px">Valor unit. *</th><th style="width:110px" class="text-right">Subtotal</th>
+            <th style="width:120px" class="text-right" title="Preço de compra que vai para o produto">Custo final un.</th><th style="width:40px"></th></tr></thead>
           <tbody id="nm-linhas"></tbody>
         </table></div>
         <button class="btn btn--ghost btn--sm" id="nm-add" style="margin-top:6px"><i class="fa-solid fa-plus"></i> Adicionar item</button>
@@ -283,6 +286,7 @@
         <td><input class="nm-qtd" type="number" step="0.01" min="0"></td>
         <td><input class="nm-vu" type="number" step="0.01" min="0"></td>
         <td class="text-right nm-sub">R$ 0,00</td>
+        <td class="text-right nm-custo cel-atualizado">—</td>
         <td><button class="icon-btn btn--sm nm-del" title="Remover"><i class="fa-solid fa-trash"></i></button></td></tr>`;
     }
     function acharProduto(nome) {
@@ -324,6 +328,25 @@
       info.innerHTML = Math.abs(dif) > 0.009
         ? `<span style="color:var(--danger,#dc2626)">A soma das parcelas (${fmt.moeda(soma)}) está diferente do total da nota.</span>` : "";
     }
+    // Custo final de cada peça (mesma conta do servidor): valor + parte proporcional
+    // de frete, seguro, outras, ST e IPI, menos o desconto
+    function custosFinais() {
+      const linhas = [...document.querySelectorAll("#nm-linhas tr")];
+      const real = (Layout.config?.custo_entrada || "real") !== "nota";
+      const subs = linhas.map((tr) => num(tr.querySelector(".nm-qtd").value) * num(tr.querySelector(".nm-vu").value));
+      const base = subs.reduce((s, v) => s + v, 0);
+      const extras = num($("nm-frete").value) + num($("nm-seguro").value) + num($("nm-outras").value)
+        + num($("nm-valor_icms_st").value) + num($("nm-valor_ipi").value) - num($("nm-desconto").value);
+      linhas.forEach((tr, k) => {
+        const q = num(tr.querySelector(".nm-qtd").value), vu = num(tr.querySelector(".nm-vu").value);
+        const cel = tr.querySelector(".nm-custo");
+        if (!q || !tr.querySelector(".nm-prod").value.trim()) { cel.textContent = "—"; return; }
+        const custo = real && base > 0 ? (subs[k] + extras * subs[k] / base) / q : vu;
+        cel.textContent = fmt.moeda(custo);
+        cel.title = real ? "Valor unitário + rateio de frete, seguro, outras, ST e IPI − desconto" : "Configurado para usar só o valor da nota";
+      });
+    }
+
     function recalcular() {
       document.querySelectorAll("#nm-linhas tr").forEach((tr) => {
         const q = num(tr.querySelector(".nm-qtd").value), v = num(tr.querySelector(".nm-vu").value);
@@ -335,6 +358,7 @@
         tag.className = "nm-tag " + (p ? "nm-tag--ok" : "nm-tag--novo");
       });
       $("nm-vprod").value = totalProdutos().toLocaleString("pt-BR", { minimumFractionDigits: 2 });
+      custosFinais();
       $("nm-total").textContent = fmt.moeda(total());
       $("nm-total-rodape").textContent = fmt.moeda(total());
       if (!parcelasEditadas) gerarParcelas(); else conferirParcelas();

@@ -296,6 +296,17 @@
           </select>
           <small class="text-muted">No modo <strong>Sem caixa</strong> o sistema não registra pagamentos, então a comissão é sempre liberada na finalização.</small>
         </div>
+        <div class="field col-2"><label>Preço de compra na entrada de nota</label>
+          <select name="custo_entrada">
+            <option value="real" ${(c.custo_entrada || "real") !== "nota" ? "selected" : ""}>
+              Custo real — soma frete, seguro, outras despesas, IPI e ICMS ST (rateados por item), menos o desconto
+            </option>
+            <option value="nota" ${c.custo_entrada === "nota" ? "selected" : ""}>
+              Só o valor unitário da nota
+            </option>
+          </select>
+          <small class="text-muted">Vale para a importação do XML e para a nota lançada sem XML. Atualiza o preço de compra das peças.</small>
+        </div>
         <div class="field col-2"><label>Programa de fidelidade</label>
           <select name="fidelidade_ativo">
             <option value="0" ${(c.fidelidade_ativo || "0") !== "1" ? "selected" : ""}>Desativado</option>
@@ -543,6 +554,7 @@
       empresa_inscricao_municipal: val("empresa_inscricao_municipal"),
       modo_financeiro: val("modo_financeiro"),
       comissao_momento: val("comissao_momento"),
+      custo_entrada: val("custo_entrada"),
       fidelidade_ativo: val("fidelidade_ativo"),
       fidelidade_reais_por_ponto: val("fidelidade_reais_por_ponto"),
       fidelidade_valor_ponto: val("fidelidade_valor_ponto"),
