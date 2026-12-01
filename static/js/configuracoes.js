@@ -37,7 +37,7 @@
     <div class="page-head">
       <div><h1>Configurações</h1><p>Dados da empresa que aparecem no sistema e nos recibos</p></div>
     </div>
-    <div class="card" style="max-width:760px"><div class="card__body">
+    <div class="card"><div class="card__body">
       <div class="form-grid" id="cfg-form">
         <div class="field col-2"><label>Nome da empresa</label>
           <input name="empresa_nome" value="${c.empresa_nome || ""}" placeholder="Ex: Oficina do Zé Ltda"></div>
