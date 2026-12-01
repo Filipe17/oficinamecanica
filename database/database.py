@@ -854,6 +854,7 @@ def _migrar_colunas():
     # Usadas pelo código mas nunca criadas (em banco novo o lançamento financeiro
     # e as variações de produto falhavam)
     _garantir_coluna("financeiro", "categoria", "TEXT")            # categoria da DRE
+    _garantir_coluna("agendamentos", "lembrete_enviado", "TEXT")   # push "falta 1 hora" já enviado
     # Histórico de notas de compra: também guarda as notas lançadas sem XML
     for _col, _tipo in (("origem", "TEXT DEFAULT 'xml'"), ("numero", "TEXT"), ("serie", "TEXT"),
                         ("fornecedor_id", "INTEGER"), ("data_emissao", "TEXT"), ("frete", "REAL DEFAULT 0"),

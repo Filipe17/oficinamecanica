@@ -172,6 +172,95 @@ def evento_os(tipo, oid, autor=None, mecanico_id=None):
         print("[push] evento falhou:", str(e)[:200])
 
 
+def _resumo_agendamento(aid):
+    a = query("SELECT a.*, c.nome AS cliente, v.placa, v.modelo, s.descricao AS servico "
+              "FROM agendamentos a LEFT JOIN clientes c ON c.id=a.cliente_id "
+              "LEFT JOIN veiculos v ON v.id=a.veiculo_id LEFT JOIN servicos s ON s.id=a.servico_id "
+              "WHERE a.id=?", (aid,), fetchone=True) or {}
+    if not a:
+        return a, "", ""
+    d = str(a.get("data") or "")[:10]
+    quando = (f"{d[8:10]}/{d[5:7]}" if len(d) == 10 else d) + (f" às {a['hora']}" if a.get("hora") else "")
+    veic = " ".join(x for x in (a.get("modelo"), a.get("placa")) if x)
+    texto = " — ".join(x for x in (a.get("cliente"), veic, a.get("servico") or a.get("descricao")) if x)
+    return a, quando, texto
+
+
+def evento_agendamento(tipo, aid, autor=None, antes=None):
+    """
+    Avisa o mecânico do agendamento: novo (ou passado para ele), remarcado,
+    confirmado ou cancelado. 'antes' é o registro antes da edição.
+    """
+    try:
+        a, quando, texto = _resumo_agendamento(aid)
+        if not a or not a.get("mecanico_id"):
+            return
+        mec, url, tag = a["mecanico_id"], "/sistema/agendamentos", f"agenda-{aid}"
+        antes = antes or {}
+        if tipo == "salvo":
+            if str(antes.get("mecanico_id") or "") != str(mec):
+                tipo = "novo"
+            elif a.get("status") != antes.get("status") and a.get("status") in ("confirmado", "cancelado"):
+                tipo = a["status"]
+            elif (a.get("data"), a.get("hora")) != (antes.get("data"), antes.get("hora")):
+                tipo = "remarcado"
+            else:
+                return
+        titulos = {"novo": f"Novo agendamento: {quando}", "remarcado": f"Agendamento remarcado: {quando}",
+                   "confirmado": f"Cliente confirmou: {quando}", "cancelado": f"Agendamento cancelado: {quando}"}
+        if tipo in titulos:
+            notificar(titulos[tipo], texto or "Abra a agenda para ver os detalhes.", url,
+                      usuarios=[mec], exceto=autor, tag=tag)
+    except Exception as e:
+        print("[push] agendamento falhou:", str(e)[:200])
+
+
+def lembrar_agendamentos(minutos=60):
+    """
+    Push de lembrete para os agendamentos que começam na próxima hora
+    (horário de Brasília). Vai para o mecânico; sem mecânico, para a recepção.
+    Cada agendamento é lembrado uma vez só.
+    """
+    from datetime import datetime, timedelta, timezone
+    agora = datetime.now(timezone(timedelta(hours=-3))).replace(tzinfo=None)
+    limite = agora + timedelta(minutes=minutos)
+    lista = query("SELECT id, data, hora, mecanico_id FROM agendamentos WHERE data=? AND status IN ('agendado','confirmado') "
+                  "AND hora IS NOT NULL AND hora<>'' AND (lembrete_enviado IS NULL OR lembrete_enviado='')",
+                  (agora.date().isoformat(),))
+    enviados = 0
+    for ag in lista:
+        try:
+            inicio = datetime.fromisoformat(f"{str(ag['data'])[:10]} {str(ag['hora'])[:5]}")
+        except ValueError:
+            continue
+        if not (agora <= inicio <= limite):
+            continue
+        a, quando, texto = _resumo_agendamento(ag["id"])
+        faltam = max(1, int((inicio - agora).total_seconds() // 60))
+        destino = {"usuarios": [ag["mecanico_id"]]} if ag.get("mecanico_id") else {"perfis": ["administrador", "gerente", "atendente"]}
+        notificar(f"Daqui a {faltam} min: agendamento às {str(ag['hora'])[:5]}", texto or "Veja a agenda.",
+                  "/sistema/agendamentos", tag=f"lembrete-{ag['id']}", **destino)
+        query("UPDATE agendamentos SET lembrete_enviado=? WHERE id=?", (now(), ag["id"]), commit=True)
+        enviados += 1
+    return enviados
+
+
+def _iniciar_lembretes():
+    import time
+    def _loop():
+        time.sleep(120)
+        while True:
+            try:
+                lembrar_agendamentos()
+            except Exception as e:
+                print("[push] lembrete de agendamento falhou:", str(e)[:200])
+            time.sleep(300)      # confere a cada 5 minutos
+    threading.Thread(target=_loop, daemon=True, name="lembrete-agenda").start()
+
+
+_iniciar_lembretes()
+
+
 # -------------------------------------------------------------------------
 # Rotas
 # -------------------------------------------------------------------------

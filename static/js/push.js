@@ -82,6 +82,8 @@
           <li><i class="fa-solid fa-stethoscope"></i> Diagnóstico registrado pelo mecânico</li>
           <li><i class="fa-solid fa-flag-checkered"></i> Orçamento finalizado — fechar a OS</li>
           <li><i class="fa-solid fa-headset"></i> Resposta da DevSystem numa OS de suporte</li>
+          <li><i class="fa-solid fa-calendar-check"></i> Agendamento novo, remarcado, confirmado ou cancelado (mecânico)</li>
+          <li><i class="fa-solid fa-clock"></i> Lembrete 1 hora antes de cada agendamento</li>
         </ul>
         <div class="push-status ${on ? "push-status--on" : ""}">
           <i class="fa-solid ${on ? "fa-bell" : "fa-bell-slash"}"></i>

@@ -72,6 +72,8 @@ def criar():
          d.get("status", "agendado"), now()),
         commit=True)
     registrar_log(session["user_id"], "criar_agendamento", str(res["_lastid"]))
+    from api.push import evento_agendamento
+    evento_agendamento("novo", res["_lastid"], autor=session.get("user_id"))
     return jsonify({"ok": True, "id": res["_lastid"]}), 201
 
 
@@ -82,9 +84,10 @@ def editar(aid):
     d = request.get_json(force=True)
     if d.get("status") and d["status"] not in STATUS_VALIDOS:
         return jsonify({"erro": "Status inválido"}), 400
-    reg = query("SELECT id FROM agendamentos WHERE id=?", (aid,), fetchone=True)
+    reg = query("SELECT * FROM agendamentos WHERE id=?", (aid,), fetchone=True)
     if not reg:
         return jsonify({"erro": "Agendamento não encontrado"}), 404
+    remarcou = (d.get("data"), d.get("hora")) != (reg.get("data"), reg.get("hora"))
     query(
         "UPDATE agendamentos SET cliente_id=?, veiculo_id=?, mecanico_id=?, "
         "servico_id=?, data=?, hora=?, descricao=?, status=? WHERE id=?",
@@ -93,6 +96,10 @@ def editar(aid):
          d.get("status", "agendado"), aid),
         commit=True)
     registrar_log(session["user_id"], "editar_agendamento", str(aid))
+    if remarcou:   # novo horário: o lembrete de 1 hora volta a valer
+        query("UPDATE agendamentos SET lembrete_enviado=NULL WHERE id=?", (aid,), commit=True)
+    from api.push import evento_agendamento
+    evento_agendamento("salvo", aid, autor=session.get("user_id"), antes=dict(reg))
     return jsonify({"ok": True})
 
 
@@ -105,8 +112,11 @@ def mudar_status(aid):
     novo = (d.get("status") or "").strip()
     if novo not in STATUS_VALIDOS:
         return jsonify({"erro": "Status inválido"}), 400
+    antes = query("SELECT * FROM agendamentos WHERE id=?", (aid,), fetchone=True) or {}
     query("UPDATE agendamentos SET status=? WHERE id=?", (novo, aid), commit=True)
     registrar_log(session["user_id"], "status_agendamento", f"{aid} -> {novo}")
+    from api.push import evento_agendamento
+    evento_agendamento("salvo", aid, autor=session.get("user_id"), antes=dict(antes))
     return jsonify({"ok": True})
 
 
