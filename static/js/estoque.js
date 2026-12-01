@@ -126,7 +126,7 @@
               <button class="btn btn--outline btn--sm" onclick="window.__sugestao.imprimir(${gi})">
                 <i class="fa-solid fa-print"></i> Imprimir
               </button>
-              <button class="btn btn--primary btn--sm" onclick="abrirCotacao(${gi})">
+              <button class="btn btn--primary btn--sm" onclick="window.__sugestao.cotar(${gi})">
                 <i class="fa-solid fa-paper-plane"></i> Cotar / Email
               </button>
             </div>
@@ -159,6 +159,8 @@
     // Guarda dados para impressão
     window.__sugestao = {
       _grupos: grupos,
+      // O botão "Cotar / Email" é um onclick no HTML: precisa achar a função aqui
+      cotar: (gi) => abrirCotacao(gi),
       _total_geral: r.total_geral,
       _gerarHtmlPedido(g) {
         const hoje = new Date().toLocaleDateString("pt-BR");
