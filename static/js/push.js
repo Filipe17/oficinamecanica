@@ -81,6 +81,7 @@
           <li><i class="fa-solid fa-circle-check"></i> Orçamento aprovado pelo cliente</li>
           <li><i class="fa-solid fa-stethoscope"></i> Diagnóstico registrado pelo mecânico</li>
           <li><i class="fa-solid fa-flag-checkered"></i> Orçamento finalizado — fechar a OS</li>
+          <li><i class="fa-solid fa-headset"></i> Resposta da DevSystem numa OS de suporte</li>
         </ul>
         <div class="push-status ${on ? "push-status--on" : ""}">
           <i class="fa-solid ${on ? "fa-bell" : "fa-bell-slash"}"></i>

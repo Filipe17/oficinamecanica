@@ -12,6 +12,8 @@ este módulo só repassa os pedidos para lá, autenticado pela chave do cliente.
 A chave nunca vai para o navegador: quem conversa com o SysAdmin é o servidor.
 """
 import json
+import threading
+import time
 import urllib.error
 import urllib.request
 
@@ -23,6 +25,8 @@ from api.usuarios import login_obrigatorio
 suporte_bp = Blueprint("suporte", __name__)
 
 TIMEOUT = 15
+INTERVALO_AVISO = 300          # confere respostas novas a cada 5 min
+_cache = {"t": 0.0, "lista": None}
 
 
 def _cfg():
@@ -64,6 +68,20 @@ def _chamar(metodo, caminho, corpo=None):
         raise ErroSuporte("Não foi possível falar com o suporte agora. Tente de novo em instantes.", 503)
 
 
+def _lista(max_idade=60):
+    """Lista de OS do cliente, guardada por até max_idade segundos (evita chamar o
+    painel a cada página aberta só para mostrar o número no menu)."""
+    if _cache["lista"] is not None and time.time() - _cache["t"] < max_idade:
+        return _cache["lista"]
+    lista = _chamar("GET", "/chamados") or []
+    _cache.update(t=time.time(), lista=lista)
+    return lista
+
+
+def _invalidar():
+    _cache["t"] = 0.0
+
+
 def _resposta(fn):
     try:
         return jsonify(fn())
@@ -98,7 +116,23 @@ def departamentos():
 @suporte_bp.route("/api/suporte/chamados", methods=["GET"])
 @login_obrigatorio
 def listar():
-    return _resposta(lambda: _chamar("GET", "/chamados"))
+    return _resposta(lambda: _lista(max_idade=0))
+
+
+@suporte_bp.route("/api/suporte/resumo", methods=["GET"])
+@login_obrigatorio
+def resumo():
+    """Quantas OS têm resposta nova da DevSystem (número no menu)."""
+    url, token = _cfg()
+    if not url or not token:
+        return jsonify({"configurado": False, "novas": 0})
+    try:
+        lista = _lista()
+    except ErroSuporte as e:
+        return jsonify({"configurado": True, "novas": 0, "erro": str(e)})
+    novas = [x for x in lista if not x.get("lido_cliente") and x.get("status") != "cancelada"]
+    return jsonify({"configurado": True, "novas": len(novas),
+                    "aguardando": sum(1 for x in lista if x.get("status") == "aguardando_cliente")})
 
 
 @suporte_bp.route("/api/suporte/chamados", methods=["POST"])
@@ -111,6 +145,7 @@ def criar():
              "solicitante_nome": nome, "solicitante_email": email, "sistema": "Oficina"}
 
     def enviar():
+        _invalidar()
         r = _chamar("POST", "/chamados", corpo)
         registrar_log(session["user_id"], "suporte_os_aberta", f"OS #{r.get('id')}: {(d.get('titulo') or '')[:60]}")
         return r
@@ -120,6 +155,7 @@ def criar():
 @suporte_bp.route("/api/suporte/chamados/<int:chid>", methods=["GET"])
 @login_obrigatorio
 def detalhe(chid):
+    _invalidar()        # abrir a OS marca como lida no painel: o número do menu muda
     return _resposta(lambda: _chamar("GET", f"/chamados/{chid}"))
 
 
@@ -130,3 +166,76 @@ def responder(chid):
     nome, _ = _usuario()
     return _resposta(lambda: _chamar("POST", f"/chamados/{chid}/mensagens",
                                      {"texto": d.get("texto"), "anexos": (d.get("anexos") or [])[:3], "autor_nome": nome}))
+
+
+# -------------------------------------------------------------------------
+# Aviso de resposta: confere o painel em segundo plano e manda push
+# -------------------------------------------------------------------------
+_ROTULO = {"aberta": "Aberta", "em_analise": "Em análise", "em_andamento": "Em andamento",
+           "aguardando_cliente": "Aguardando sua resposta", "concluida": "Concluída", "cancelada": "Cancelada"}
+
+
+def _destinatarios():
+    """Administradores e perfis com acesso ao módulo Suporte ao Sistema."""
+    from api.permissoes import nivel_de
+    perfis = {"administrador"}
+    for r in query("SELECT DISTINCT perfil FROM usuarios WHERE ativo=1"):
+        if r["perfil"] and nivel_de(r["perfil"], "suporte") > 0:
+            perfis.add(r["perfil"])
+    return sorted(perfis)
+
+
+def verificar_respostas():
+    """
+    Avisa (push) as OS com resposta nova da DevSystem ainda não vistas.
+    Guarda em configurações a data da última novidade já avisada de cada OS,
+    para não repetir o aviso. Na primeira vez só registra (não avisa o passado).
+    """
+    url, token = _cfg()
+    if not url or not token:
+        return 0
+    lista = _lista(max_idade=0)
+    linha = query("SELECT valor FROM configuracoes WHERE chave='suporte_avisos'", fetchone=True)
+    primeira = linha is None
+    try:
+        avisados = json.loads((linha or {}).get("valor") or "{}")
+    except Exception:
+        avisados = {}
+    from api.push import notificar
+    enviados, novo_estado = 0, {}
+    for x in lista:
+        chave, quando = str(x.get("id")), str(x.get("atualizado_em") or "")
+        if x.get("lido_cliente") or x.get("status") == "cancelada":
+            continue
+        novo_estado[chave] = quando
+        if primeira or avisados.get(chave) == quando:
+            continue
+        notificar(f"Resposta do suporte: OS #{x.get('id')}",
+                  f"{x.get('titulo') or ''} — {_ROTULO.get(x.get('status'), x.get('status'))}",
+                  f"/sistema/suporte?abrir={x.get('id')}", perfis=_destinatarios(), tag=f"suporte-{x.get('id')}")
+        enviados += 1
+    valor = json.dumps(novo_estado)
+    if primeira:
+        query("INSERT INTO configuracoes (chave, valor) VALUES (?,?)", ("suporte_avisos", valor), commit=True)
+    else:
+        query("UPDATE configuracoes SET valor=? WHERE chave='suporte_avisos'", (valor,), commit=True)
+    return enviados
+
+
+def _iniciar_aviso():
+    def _loop():
+        time.sleep(90)  # deixa o servidor terminar de subir
+        while True:
+            try:
+                n = verificar_respostas()
+                if n:
+                    print(f"[SUPORTE] {n} aviso(s) de resposta enviado(s)")
+            except ErroSuporte:
+                pass        # painel fora do ar ou chave errada: tenta de novo depois
+            except Exception as e:
+                print(f"[SUPORTE] Erro ao conferir respostas: {e}")
+            time.sleep(INTERVALO_AVISO)
+    threading.Thread(target=_loop, daemon=True, name="suporte-avisos").start()
+
+
+_iniciar_aviso()

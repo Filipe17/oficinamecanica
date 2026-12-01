@@ -797,3 +797,27 @@ window.OSSync = {
     document.head.appendChild(p);
   }
 })();
+
+/* Suporte ao Sistema: número de OS com resposta nova da DevSystem no menu */
+window.SuporteAviso = {
+  async atualizar() {
+    const link = document.querySelector('.sidebar__link[href="/sistema/suporte"]');
+    if (!link) return;
+    let r;
+    try { r = await API.get("/api/suporte/resumo"); } catch (_) { return; }
+    let b = link.querySelector(".sidebar__badge");
+    if (!r.novas) { if (b) b.remove(); return; }
+    if (!b) { b = document.createElement("span"); b.className = "sidebar__badge"; link.appendChild(b); }
+    b.textContent = r.novas;
+    b.title = `${r.novas} OS com resposta nova da DevSystem`;
+  },
+};
+(function () {
+  const iniciarOriginal = Layout.iniciar.bind(Layout);
+  Layout.iniciar = async function (...args) {
+    const u = await iniciarOriginal(...args);
+    window.SuporteAviso.atualizar();
+    setInterval(() => { if (document.visibilityState === "visible") window.SuporteAviso.atualizar(); }, 120000);
+    return u;
+  };
+})();

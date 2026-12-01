@@ -162,6 +162,7 @@
       `<button class="btn btn--ghost" onclick="Modal.fechar()">Fechar</button>
        ${fechada ? "" : `<button class="btn btn--primary" id="sp-resp-enviar"><i class="fa-solid fa-paper-plane"></i> Enviar</button>`}`, true);
     const conv = document.querySelector(".sp-conversa"); if (conv) conv.scrollTop = conv.scrollHeight;
+    window.SuporteAviso?.atualizar();
     const btn = $("sp-resp-enviar");
     if (btn) btn.onclick = async () => {
       const texto = $("sp-resp").value.trim();
@@ -189,5 +190,10 @@
   window.__recarregar = () => (!conectado || document.querySelector(".modal-backdrop.open") ? null : carregar());
 
   conectado = await verificar();
-  if (conectado) carregar();
+  if (conectado) {
+    await carregar();
+    // Veio da notificação (?abrir=<id>): abre a OS direto
+    const abrirId = parseInt(new URLSearchParams(location.search).get("abrir"));
+    if (abrirId) { history.replaceState(null, "", location.pathname); abrir(abrirId); }
+  }
 })();
