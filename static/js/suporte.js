@@ -8,8 +8,10 @@
 
   const STATUS = {
     aberta: ["info", "Aberta"], em_analise: ["warning", "Em análise"], em_andamento: ["warning", "Em andamento"],
-    aguardando_cliente: ["danger", "Aguardando sua resposta"], concluida: ["success", "Concluída"], cancelada: ["", "Cancelada"],
+    aguardando_cliente: ["danger", "Aguardando sua resposta"], resolvida: ["success", "Resolvida — confirme e encerre"],
+    concluida: ["success", "Concluída"], cancelada: ["", "Cancelada"],
   };
+  const PRECISA_VOCE = ["aguardando_cliente", "resolvida"];   // aba "Aguardando minha resposta"
   const PRIORIDADE = { baixa: "Baixa", normal: "Normal", alta: "Alta", urgente: "Urgente" };
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const quando = (v) => (v ? new Date(v).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—");
@@ -59,7 +61,8 @@
 
   function desenhar() {
     const filtrada = lista.filter((x) => filtro === "todas" ? true
-      : filtro === "abertas" ? !["concluida", "cancelada"].includes(x.status) : x.status === filtro);
+      : filtro === "abertas" ? !["concluida", "cancelada"].includes(x.status)
+      : filtro === "aguardando_cliente" ? PRECISA_VOCE.includes(x.status) : x.status === filtro);
     const alvo = $("sp-lista");
     if (!filtrada.length) {
       alvo.innerHTML = `<div class="empty"><i class="fa-solid fa-inbox"></i>Nenhuma OS ${filtro === "abertas" ? "em aberto" : "aqui"}.
@@ -139,6 +142,7 @@
     let ch;
     try { ch = await API.get(`/api/suporte/chamados/${id}`); } catch (e) { toast(e.message, "error"); return; }
     const fechada = ch.status === "cancelada";
+    const podeEncerrar = !fechada && ch.status !== "concluida";
     Modal.abrir(`<i class="fa-solid fa-headset"></i> OS #${ch.id} — ${esc(ch.titulo)}`, `
       <div class="sp-info">
         ${badge(ch.status)} <span class="badge">${esc(ch.departamento || "—")}</span>
@@ -146,6 +150,9 @@
         ${ch.previsao ? `<span class="badge badge--info">Previsão ${fmt.data(ch.previsao)}</span>` : ""}
         <span class="text-muted" style="margin-left:auto;font-size:12px">Aberta em ${quando(ch.criado_em)} por ${esc(ch.solicitante_nome || "—")}</span>
       </div>
+      ${ch.status === "resolvida" ? `<div class="sp-aviso" style="background:#dcfce7;color:#166534"><i class="fa-solid fa-circle-check"></i>
+        A DevSystem marcou esta OS como <b>resolvida</b>. Se está tudo certo, clique em <b>Encerrar OS</b>.
+        Se não resolveu, responda abaixo e ela volta para análise.</div>` : ""}
       <div class="sp-descricao">${esc(ch.descricao).replace(/\n/g, "<br>")}</div>
       <div class="sp-conversa">${(ch.mensagens || []).map((m) => `
         <div class="sp-msg sp-msg--${m.autor === "cliente" ? "eu" : m.autor}">
@@ -156,11 +163,22 @@
         </div>`).join("") || `<div class="text-muted" style="text-align:center;padding:12px">Ainda sem respostas. A DevSystem vai responder por aqui.</div>`}
       </div>
       ${fechada ? `<p class="text-muted">Esta OS foi cancelada. Se precisar, abra uma nova OS.</p>` : `
-      <div class="field" style="margin-top:12px"><label>${ch.status === "concluida" ? "Responder (reabre a OS)" : "Responder"}</label>
+      <div class="field" style="margin-top:12px"><label>${ch.status === "concluida" ? "Responder (reabre a OS)" : ch.status === "resolvida" ? "Não resolveu? Responda (a OS volta para análise)" : "Responder"}</label>
         <textarea id="sp-resp" rows="3" placeholder="Escreva sua mensagem…"></textarea></div>
       <div class="field"><input type="file" id="sp-resp-arq" accept="image/*" multiple></div>`}`,
-      `<button class="btn btn--ghost" onclick="Modal.fechar()">Fechar</button>
+      `${podeEncerrar ? `<button class="btn btn--success" id="sp-encerrar" style="margin-right:auto"><i class="fa-solid fa-circle-check"></i> Encerrar OS</button>` : ""}
+       <button class="btn btn--ghost" onclick="Modal.fechar()">Fechar</button>
        ${fechada ? "" : `<button class="btn btn--primary" id="sp-resp-enviar"><i class="fa-solid fa-paper-plane"></i> Enviar</button>`}`, true);
+    const be = $("sp-encerrar");
+    if (be) be.onclick = async () => {
+      if (!confirm(`Encerrar a OS #${id}? Faça isso quando o pedido estiver resolvido.`)) return;
+      be.disabled = true;
+      try {
+        await API.post(`/api/suporte/chamados/${id}/encerrar`, {});
+        toast(`OS #${id} encerrada`);
+        Modal.fechar(); carregar();
+      } catch (e) { toast(e.message, "error"); be.disabled = false; }
+    };
     const conv = document.querySelector(".sp-conversa"); if (conv) conv.scrollTop = conv.scrollHeight;
     window.SuporteAviso?.atualizar();
     const btn = $("sp-resp-enviar");

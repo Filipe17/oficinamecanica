@@ -132,7 +132,7 @@ def resumo():
         return jsonify({"configurado": True, "novas": 0, "erro": str(e)})
     novas = [x for x in lista if not x.get("lido_cliente") and x.get("status") != "cancelada"]
     return jsonify({"configurado": True, "novas": len(novas),
-                    "aguardando": sum(1 for x in lista if x.get("status") == "aguardando_cliente")})
+                    "aguardando": sum(1 for x in lista if x.get("status") in ("aguardando_cliente", "resolvida"))})
 
 
 @suporte_bp.route("/api/suporte/chamados", methods=["POST"])
@@ -168,11 +168,26 @@ def responder(chid):
                                      {"texto": d.get("texto"), "anexos": (d.get("anexos") or [])[:3], "autor_nome": nome}))
 
 
+@suporte_bp.route("/api/suporte/chamados/<int:chid>/encerrar", methods=["POST"])
+@login_obrigatorio
+def encerrar(chid):
+    """Quem encerra (conclui) a OS é a oficina: a DevSystem só marca "Resolvida"."""
+    nome, _ = _usuario()
+
+    def enviar():
+        _invalidar()
+        r = _chamar("POST", f"/chamados/{chid}/encerrar", {"autor_nome": nome})
+        registrar_log(session["user_id"], "suporte_os_encerrada", f"OS #{chid}")
+        return r
+    return _resposta(enviar)
+
+
 # -------------------------------------------------------------------------
 # Aviso de resposta: confere o painel em segundo plano e manda push
 # -------------------------------------------------------------------------
 _ROTULO = {"aberta": "Aberta", "em_analise": "Em análise", "em_andamento": "Em andamento",
-           "aguardando_cliente": "Aguardando sua resposta", "concluida": "Concluída", "cancelada": "Cancelada"}
+           "aguardando_cliente": "Aguardando sua resposta", "resolvida": "Resolvida — confirme e encerre",
+           "concluida": "Concluída", "cancelada": "Cancelada"}
 
 
 def _destinatarios():
