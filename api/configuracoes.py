@@ -128,7 +128,7 @@ def salvar():
 # =========================================================================
 # BACKUP DO BANCO DE DADOS (via psycopg2 — sem pg_dump)
 # =========================================================================
-import os, threading, time
+import os, re, threading, time
 from pathlib import Path
 from datetime import datetime
 
@@ -137,28 +137,6 @@ from datetime import datetime
 BACKUP_DIR = Path(os.getenv("BACKUP_DIR") or Path(__file__).resolve().parent.parent / "backups")
 BACKUP_DIR.mkdir(parents=True, exist_ok=True)
 BACKUP_RETENCAO = 7
-
-
-def _split_sql(sql):
-    """Divide SQL em statements sem depender do sqlparse."""
-    statements, current, in_string, string_char = [], [], False, None
-    for char in sql:
-        if in_string:
-            current.append(char)
-            if char == string_char: in_string = False
-        elif char in ("'", '"'):
-            in_string, string_char = True, char
-            current.append(char)
-        elif char == ';':
-            current.append(char)
-            stmt = ''.join(current).strip()
-            if stmt and not stmt.startswith('--'): statements.append(stmt)
-            current = []
-        else:
-            current.append(char)
-    stmt = ''.join(current).strip()
-    if stmt and not stmt.startswith('--'): statements.append(stmt)
-    return statements
 
 
 def _gerar_backup():
@@ -199,13 +177,14 @@ def _gerar_backup():
             tabelas = [r[0] for r in cur.fetchall()]
 
             for tabela in tabelas:
+                # Tabela vazia também leva o DELETE: ao restaurar, ela precisa voltar vazia
+                f.write(f'\n-- {tabela}\nDELETE FROM "{tabela}";\n')
                 cur.execute(f'SELECT COUNT(*) FROM "{tabela}"')
                 if cur.fetchone()[0] == 0:
                     continue
                 cur.execute(f'SELECT * FROM "{tabela}"')
                 cols = [desc[0] for desc in cur.description]
                 cols_str = ", ".join(f'"{c}"' for c in cols)
-                f.write(f'\n-- {tabela}\nDELETE FROM "{tabela}";\n')
                 batch = cur.fetchmany(500)
                 while batch:
                     for row in batch:
@@ -421,94 +400,209 @@ def baixar_backup(nome):
                      mimetype="application/octet-stream")
 
 
+# -------------------------------------------------------------------------
+# Restauração: só aceita o que o próprio backup gera
+# -------------------------------------------------------------------------
+# O arquivo de backup é SQL, e o upload aceita qualquer arquivo: sem esta
+# conferência, quem tivesse a senha de um administrador poderia rodar qualquer
+# comando no banco (apagar tabelas, mudar permissões, ler arquivos do servidor).
+# Agora cada comando precisa ter exatamente a forma que _gerar_backup escreve:
+#   SET client_encoding = 'UTF8' | SET standard_conforming_strings = on
+#   DELETE FROM "tabela"
+#   INSERT INTO "tabela" ("col", ...) VALUES (valor, ...)   -- valores: NULL, TRUE,
+#                                                            -- FALSE, número ou 'texto'
+#   SELECT setval('sequencia', número, true)
+# com tabelas e sequências que existem no banco. Qualquer outra coisa recusa o
+# arquivo inteiro antes de mexer em algo. A restauração é tudo ou nada.
+_RE_SET = re.compile(r"SET (?:client_encoding = 'UTF8'|standard_conforming_strings = on)")
+_RE_DELETE = re.compile(r'DELETE FROM "([a-z0-9_]+)"')
+_RE_INSERT = re.compile(r'INSERT INTO "([a-z0-9_]+)" \(((?:"[a-z0-9_]+", )*"[a-z0-9_]+")\) VALUES \(', re.S)
+_RE_SETVAL = re.compile(r"SELECT setval\('([a-z0-9_]+)', (\d+), (?:true|false)\)")
+_RE_VALOR = re.compile(r"NULL|TRUE|FALSE|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|'[^']*(?:''[^']*)*'")
+
+
+def _separar_comandos(texto):
+    """Divide o SQL em comandos (';' fora de textos) e tira as linhas de comentário do começo de cada um."""
+    comandos, atual, em_texto = [], [], False
+    for ch in texto:
+        atual.append(ch)
+        if ch == "'":
+            em_texto = not em_texto
+        elif ch == ";" and not em_texto:
+            comandos.append("".join(atual))
+            atual = []
+    comandos.append("".join(atual))
+    saida = []
+    for c in comandos:
+        linhas = c.strip().split("\n")
+        while linhas and (not linhas[0].strip() or linhas[0].lstrip().startswith("--")):
+            linhas.pop(0)
+        c = "\n".join(linhas).strip()
+        if c:
+            saida.append(c[:-1].rstrip() if c.endswith(";") else c)
+    return saida
+
+
+def _valores_ok(texto, n_colunas):
+    """Confere que 'texto' é exatamente 'v1, v2, ...)' com n_colunas valores simples."""
+    pos, n = 0, 0
+    while True:
+        m = _RE_VALOR.match(texto, pos)
+        if not m:
+            return False
+        n, pos = n + 1, m.end()
+        if texto.startswith(", ", pos):
+            pos += 2
+            continue
+        return texto[pos:] == ")" and n == n_colunas
+
+
+def validar_backup_sql(texto, tabelas, sequencias):
+    """Devolve (comandos, None) se o arquivo só tem comandos de backup, ou (None, motivo)."""
+    comandos = _separar_comandos(texto)
+    if not comandos:
+        return None, "O arquivo está vazio."
+    for n, c in enumerate(comandos, 1):
+        def recusa(motivo):
+            trecho = re.sub(r'[<>&"\s]+', " ", c[:80])   # a tela mostra a mensagem como HTML
+            return None, f"Arquivo recusado: o comando {n} não é de um backup do sistema ({motivo}): {trecho}"
+        if _RE_SET.fullmatch(c):
+            continue
+        m = _RE_DELETE.fullmatch(c)
+        if m:
+            if m.group(1) not in tabelas:
+                return recusa(f'tabela "{m.group(1)}" não existe')
+            continue
+        m = _RE_INSERT.match(c)
+        if m:
+            if m.group(1) not in tabelas:
+                return recusa(f'tabela "{m.group(1)}" não existe')
+            if not _valores_ok(c[m.end():], m.group(2).count('"') // 2):
+                return recusa("valores fora do formato do backup")
+            continue
+        m = _RE_SETVAL.fullmatch(c)
+        if m:
+            if m.group(1) not in sequencias:
+                return recusa(f'sequência "{m.group(1)}" não existe')
+            continue
+        return recusa("comando não permitido")
+    return comandos, None
+
+
+def _conectar_backup():
+    import psycopg2
+    import urllib.parse as _up
+    p = _up.urlparse(os.getenv("DATABASE_URL", "").replace("postgres://", "postgresql://"))
+    return psycopg2.connect(host=p.hostname, port=p.port or 5432, user=p.username, password=p.password,
+                            dbname=p.path.lstrip("/"), connect_timeout=30)
+
+
+def _estrutura_banco(cur):
+    cur.execute("SELECT tablename FROM pg_tables WHERE schemaname='public'")
+    tabelas = {r[0] for r in cur.fetchall()}
+    cur.execute("SELECT sequence_name FROM information_schema.sequences WHERE sequence_schema='public'")
+    return tabelas, {r[0] for r in cur.fetchall()}
+
+
+def _acertar_sequencias(cur):
+    """Depois da carga, cada contador de id fica pelo menos no maior id da tabela
+    (backups antigos não apagavam tabelas que estavam vazias)."""
+    cur.execute("""SELECT s.relname, t.relname, a.attname
+                   FROM pg_class s
+                   JOIN pg_depend d ON d.objid = s.oid AND d.deptype IN ('a', 'i')
+                   JOIN pg_class t ON t.oid = d.refobjid
+                   JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = d.refobjsubid
+                   JOIN pg_namespace n ON n.oid = s.relnamespace
+                   WHERE s.relkind = 'S' AND n.nspname = 'public'""")
+    for seq, tabela, coluna in cur.fetchall():
+        cur.execute(f'SELECT MAX("{coluna}") FROM "{tabela}"')
+        maior = cur.fetchone()[0]
+        cur.execute(f'SELECT last_value FROM "{seq}"')
+        atual = cur.fetchone()[0]
+        if maior is not None and maior > atual:
+            cur.execute("SELECT setval(%s, %s, true)", (f'"{seq}"', maior))
+
+
+def _restaurar(texto, origem, nome_arquivo):
+    """Confere o arquivo, faz o backup de segurança e restaura tudo numa transação só.
+    Devolve (resposta JSON, status)."""
+    if not os.getenv("DATABASE_URL", ""):
+        return {"erro": "DATABASE_URL não configurada"}, 500
+    try:
+        import psycopg2  # noqa: F401
+    except ImportError:
+        return {"erro": "psycopg2 não instalado"}, 500
+
+    # 1) Confere o arquivo antes de qualquer mudança
+    try:
+        conn = _conectar_backup()
+        with conn.cursor() as cur:
+            tabelas, sequencias = _estrutura_banco(cur)
+        conn.close()
+    except Exception as e:
+        return {"erro": f"Não foi possível conectar ao banco: {e}"}, 500
+    comandos, motivo = validar_backup_sql(texto, tabelas, sequencias)
+    if not comandos:
+        registrar_log(session["user_id"], "restaurar_backup_recusado", f"{origem}={nome_arquivo}: {motivo[:200]}")
+        return {"erro": motivo}, 400
+
+    # 2) Backup de segurança dos dados atuais
+    backup_seguranca, erro_seg = _gerar_backup()
+    if not backup_seguranca:
+        return {"erro": f"Falha ao gerar backup de segurança antes de restaurar: {erro_seg}"}, 500
+    seguranca = Path(backup_seguranca).name
+
+    # 3) Restaura: tudo ou nada (se um comando falhar, nada muda)
+    from api.suporte import ler_protegidas, repor_protegidas
+    protegidas = ler_protegidas()
+    conn = _conectar_backup()
+    try:
+        cur = conn.cursor()
+        cur.execute("SET session_replication_role = 'replica';")   # sem checar chaves estrangeiras durante a carga
+        for n, c in enumerate(comandos, 1):
+            try:
+                cur.execute(c)
+            except Exception as e:
+                conn.rollback()
+                motivo = re.sub(r'[<>&"\s]+', " ", str(e)).strip()[:200]   # a tela mostra a mensagem como HTML
+                return {"erro": f"Nada foi alterado: o comando {n} falhou ({motivo}). "
+                                f"O backup pode ser de uma versão diferente do sistema.",
+                        "backup_seguranca": seguranca}, 400
+        _acertar_sequencias(cur)
+        cur.execute("SET session_replication_role = 'origin';")
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        return {"erro": f"Falha na restauração (nada foi alterado): {e}", "backup_seguranca": seguranca}, 500
+    finally:
+        conn.close()
+    repor_protegidas(protegidas)
+    registrar_log(session["user_id"], "restaurar_backup" if origem == "arquivo" else "restaurar_backup_upload",
+                  f"{origem}={nome_arquivo} backup_seguranca={seguranca}")
+    return {"ok": True, "arquivo_restaurado": nome_arquivo, "backup_seguranca": seguranca,
+            "statements_executados": len(comandos)}, 200
+
+
 @configuracoes_bp.route("/api/backup/restaurar/<nome>", methods=["POST"])
 @login_obrigatorio
 @perfil_permitido("administrador")
 def restaurar_backup(nome):
     """
-    Restaura o banco a partir de um arquivo de backup.
+    Restaura o banco a partir de um backup guardado no servidor.
     ATENÇÃO: apaga os dados atuais e reinsere os do backup.
     Antes de restaurar, gera automaticamente um backup dos dados atuais.
     """
-    import re, urllib.parse as _up
-
-    # Valida nome do arquivo
     if not re.match(r"^backup_\d{8}_\d{6}\.sql$", nome):
         return jsonify({"erro": "Arquivo inválido"}), 400
-
     caminho = BACKUP_DIR / nome
     if not caminho.exists():
         return jsonify({"erro": "Arquivo de backup não encontrado"}), 404
-
-    db_url = os.getenv("DATABASE_URL", "")
-    if not db_url:
-        return jsonify({"erro": "DATABASE_URL não configurada"}), 500
-
     try:
-        import psycopg2
-    except ImportError:
-        return jsonify({"erro": "psycopg2 não instalado"}), 500
-
-    # 1) Gera backup de segurança dos dados atuais ANTES de restaurar
-    backup_seguranca, erro_seg = _gerar_backup()
-    if not backup_seguranca:
-        return jsonify({"erro": f"Falha ao gerar backup de segurança antes de restaurar: {erro_seg}"}), 500
-
-    # 2) Lê o arquivo SQL
-    try:
-        sql_content = caminho.read_text(encoding="utf-8")
+        texto = caminho.read_text(encoding="utf-8")
     except Exception as e:
         return jsonify({"erro": f"Erro ao ler arquivo de backup: {e}"}), 500
-
-    # 3) Executa o SQL no banco
-    try:
-        p = _up.urlparse(db_url.replace("postgres://", "postgresql://"))
-        conn = psycopg2.connect(
-            host=p.hostname, port=p.port or 5432,
-            user=p.username, password=p.password,
-            dbname=p.path.lstrip("/"), connect_timeout=30,
-        )
-        from api.suporte import ler_protegidas, repor_protegidas
-        protegidas = ler_protegidas()
-        conn.autocommit = False
-        cur = conn.cursor()
-
-        # Desativa constraints temporariamente para restaurar sem erro de FK
-        cur.execute("SET session_replication_role = 'replica';")
-
-        # Executa cada statement do SQL
-        executados = 0
-        for stmt in _split_sql(sql_content):
-            stmt = stmt.strip()
-            if not stmt or stmt.startswith("--"): continue
-            try:
-                cur.execute("SAVEPOINT sp;")
-                cur.execute(stmt)
-                cur.execute("RELEASE SAVEPOINT sp;")
-                executados += 1
-            except Exception:
-                cur.execute("ROLLBACK TO SAVEPOINT sp;")
-
-        # Reativa constraints
-        cur.execute("SET session_replication_role = 'origin';")
-        conn.commit()
-        cur.close(); conn.close()
-        repor_protegidas(protegidas)
-
-        registrar_log(session["user_id"], "restaurar_backup",
-                      f"arquivo={nome} backup_seguranca={Path(backup_seguranca).name}")
-        return jsonify({
-            "ok": True,
-            "arquivo_restaurado": nome,
-            "backup_seguranca": Path(backup_seguranca).name,
-            "statements_executados": executados,
-        })
-
-    except Exception as e:
-        return jsonify({
-            "erro": f"Falha na restauração: {e}",
-            "backup_seguranca": Path(backup_seguranca).name if backup_seguranca else None,
-        }), 500
+    resposta, status = _restaurar(texto, "arquivo", nome)
+    return jsonify(resposta), status
 
 
 @configuracoes_bp.route("/api/backup/restaurar-upload", methods=["POST"])
@@ -516,98 +610,26 @@ def restaurar_backup(nome):
 @perfil_permitido("administrador")
 def restaurar_backup_upload():
     """
-    Restaura o banco a partir de um arquivo .sql enviado pelo usuário
-    (upload da máquina local). Igual ao restaurar_backup, mas recebe
-    o arquivo via multipart/form-data em vez de buscar no servidor.
+    Restaura o banco a partir de um arquivo .sql (ou .sql.gz do e-mail) enviado pelo usuário.
+    Só aceita arquivos com os comandos que o próprio backup gera (ver validar_backup_sql).
     """
-    import re, urllib.parse as _up
-
     if "arquivo" not in request.files:
         return jsonify({"erro": "Nenhum arquivo enviado"}), 400
-
     arq = request.files["arquivo"]
     nome_arq = (arq.filename or "").lower()
     if not (nome_arq.endswith(".sql") or nome_arq.endswith(".sql.gz")):
         return jsonify({"erro": "Envie o arquivo .sql ou .sql.gz do backup"}), 400
-
-    db_url = os.getenv("DATABASE_URL", "")
-    if not db_url:
-        return jsonify({"erro": "DATABASE_URL não configurada"}), 500
-
-    try:
-        import psycopg2
-    except ImportError:
-        return jsonify({"erro": "psycopg2 não instalado"}), 500
-
-    # 1) Salva o arquivo enviado temporariamente
-    from datetime import datetime as _dt
-    agora = _dt.now().strftime("%Y%m%d_%H%M%S")
-    tmp = BACKUP_DIR / f"upload_{agora}.sql"
+    bruto = arq.read()
     if nome_arq.endswith(".gz"):
         # Backup recebido por e-mail (.sql.gz): descompacta antes de restaurar
         import gzip
         try:
-            tmp.write_bytes(gzip.decompress(arq.read()))
+            bruto = gzip.decompress(bruto)
         except (OSError, EOFError) as e:
             return jsonify({"erro": f"Arquivo .gz inválido: {e}"}), 400
-    else:
-        arq.save(str(tmp))
-
-    # 2) Gera backup de segurança antes de restaurar
-    backup_seguranca, erro_seg = _gerar_backup()
-    if not backup_seguranca:
-        tmp.unlink(missing_ok=True)
-        return jsonify({"erro": f"Falha ao gerar backup de segurança: {erro_seg}"}), 500
-
-    # 3) Lê e executa o SQL
     try:
-        sql_content = tmp.read_text(encoding="utf-8")
-    except Exception as e:
-        tmp.unlink(missing_ok=True)
-        return jsonify({"erro": f"Erro ao ler arquivo: {e}"}), 500
-
-    try:
-        p = _up.urlparse(db_url.replace("postgres://", "postgresql://"))
-        conn = psycopg2.connect(
-            host=p.hostname, port=p.port or 5432,
-            user=p.username, password=p.password,
-            dbname=p.path.lstrip("/"), connect_timeout=30,
-        )
-        from api.suporte import ler_protegidas, repor_protegidas
-        protegidas = ler_protegidas()
-        conn.autocommit = False
-        cur = conn.cursor()
-        cur.execute("SET session_replication_role = 'replica';")
-
-        executados = 0
-        for stmt in _split_sql(sql_content):
-            stmt = stmt.strip()
-            if not stmt or stmt.startswith("--"): continue
-            try:
-                cur.execute("SAVEPOINT sp;")
-                cur.execute(stmt)
-                cur.execute("RELEASE SAVEPOINT sp;")
-                executados += 1
-            except Exception:
-                cur.execute("ROLLBACK TO SAVEPOINT sp;")
-
-        cur.execute("SET session_replication_role = 'origin';")
-        conn.commit()
-        cur.close(); conn.close()
-        repor_protegidas(protegidas)
-        tmp.unlink(missing_ok=True)
-
-        registrar_log(session["user_id"], "restaurar_backup_upload",
-                      f"arquivo={arq.filename} backup_seguranca={Path(backup_seguranca).name}")
-        return jsonify({
-            "ok": True,
-            "arquivo_restaurado": arq.filename,
-            "backup_seguranca": Path(backup_seguranca).name,
-            "statements_executados": executados,
-        })
-    except Exception as e:
-        tmp.unlink(missing_ok=True)
-        return jsonify({
-            "erro": f"Falha na restauração: {e}",
-            "backup_seguranca": Path(backup_seguranca).name if backup_seguranca else None,
-        }), 500
+        texto = bruto.decode("utf-8")
+    except UnicodeDecodeError:
+        return jsonify({"erro": "O arquivo não é um backup do sistema (não é texto UTF-8)."}), 400
+    resposta, status = _restaurar(texto, "upload", arq.filename)
+    return jsonify(resposta), status

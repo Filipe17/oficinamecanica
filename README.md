@@ -48,6 +48,7 @@ e o PostgreSQL de produção não são tocados. O SysAdmin é simulado por um se
 |---------|---------|
 | `tests/test_situacao.py` | Mensalidade: aviso, bloqueio (423), rotas que continuam livres, SysAdmin fora do ar (7 dias) e o vínculo da chave (apagar/trocar a chave ou o endereço trava) |
 | `tests/test_suporte.py` | Suporte ao Sistema: status, abrir/responder/encerrar OS, resumo do menu e erros do painel |
+| `tests/test_restauracao.py` | Restauração de backup: aceita o formato do backup e recusa qualquer outro comando |
 
 Rode antes de publicar mudanças em `api/suporte.py` ou na tela de bloqueio (`static/js/app.js`).
 Mudanças na API de integração precisam combinar com o SysAdmin, que tem os testes do outro lado
@@ -125,5 +126,9 @@ detectado pela `DATABASE_URL`.
   envio compactado (`.sql.gz`) por e-mail quando configurado.
 - Restaurar: Configurações → Backup → **Restaurar de arquivo** (aceita `.sql` e `.sql.gz`).
   Antes de restaurar, o sistema gera um backup de segurança dos dados atuais.
+- A restauração só aceita arquivos com os comandos que o próprio backup gera (`DELETE`/`INSERT` das
+  tabelas do sistema e o acerto das sequências). Qualquer outro comando recusa o arquivo inteiro antes de
+  mexer em algo (e fica no log). A restauração é **tudo ou nada**: se um comando falhar, nada muda.
+- Restaurar **substitui** os dados: cada tabela volta exatamente ao que estava no backup.
 - Os backups automáticos do PostgreSQL do próprio Railway (aba do banco → Backups) são
   uma camada extra recomendada.
