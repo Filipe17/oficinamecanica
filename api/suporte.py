@@ -193,6 +193,11 @@ def encerrar(chid):
 # bloqueada. A consulta roda em segundo plano a cada 10 min; a última resposta
 # fica guardada em configurações e continua valendo por até 7 dias se o painel
 # não responder (depois disso o sistema volta a abrir normalmente).
+#
+# Vínculo: depois que o SysAdmin respondeu uma vez, o endereço fica guardado
+# (suporte_vinculo, fora das configurações editáveis). A partir daí, apagar a
+# chave, usar uma chave recusada ou trocar o endereço BLOQUEIA o sistema até a
+# chave certa voltar: só o painel fora do ar (mesmo endereço) usa os 7 dias.
 SITUACAO_INTERVALO = 600
 SITUACAO_VALIDADE = 7 * 86400
 _situacao = {"t": 0.0, "dados": None, "atualizando": False}
@@ -216,25 +221,99 @@ def _situacao_salva():
     return s.get("dados")
 
 
-def _guardar_situacao(dados):
-    valor = json.dumps({"t": time.time(), "dados": dados})
-    if query("SELECT 1 AS x FROM configuracoes WHERE chave='suporte_situacao'", fetchone=True):
-        query("UPDATE configuracoes SET valor=? WHERE chave='suporte_situacao'", (valor,), commit=True)
+def _gravar(chave, valor):
+    if query("SELECT 1 AS x FROM configuracoes WHERE chave=?", (chave,), fetchone=True):
+        query("UPDATE configuracoes SET valor=? WHERE chave=?", (valor, chave), commit=True)
     else:
-        query("INSERT INTO configuracoes (chave, valor) VALUES (?,?)", ("suporte_situacao", valor), commit=True)
+        query("INSERT INTO configuracoes (chave, valor) VALUES (?,?)", (chave, valor), commit=True)
+
+
+def _guardar_situacao(dados):
+    _gravar("suporte_situacao", json.dumps({"t": time.time(), "dados": dados}))
+
+
+def _vinculo():
+    """{'url', 't'} do SysAdmin que já respondeu a situação; None se nunca respondeu."""
+    linha = query("SELECT valor FROM configuracoes WHERE chave='suporte_vinculo'", fetchone=True)
+    try:
+        v = json.loads((linha or {}).get("valor") or "null")
+    except Exception:
+        v = None
+    return v if isinstance(v, dict) and v.get("url") else None
+
+
+def _guardar_vinculo(url):
+    v = _vinculo()
+    if not v or v["url"] != url:
+        _gravar("suporte_vinculo", json.dumps({"url": url, "t": time.time()}))
+
+
+# Guardadas fora da restauração de backup: um backup antigo não desfaz o vínculo.
+PROTEGIDAS = ("suporte_vinculo", "suporte_situacao")
+
+
+def ler_protegidas():
+    linhas = query("SELECT chave, valor FROM configuracoes WHERE chave IN ('suporte_vinculo','suporte_situacao')")
+    return {l["chave"]: l["valor"] for l in linhas}
+
+
+def repor_protegidas(salvas):
+    for chave, valor in (salvas or {}).items():
+        if chave in PROTEGIDAS and valor:
+            _gravar(chave, valor)
+    _situacao["t"] = 0.0
+
+
+def verificar_logo():
+    """Configurações do suporte mudaram: confere a situação na próxima requisição."""
+    _situacao["t"] = 0.0
+
+
+_MSG_VINCULO = {
+    "sem_chave": "A chave do suporte DevSystem foi apagada.",
+    "chave_recusada": "A chave do suporte DevSystem não é mais aceita.",
+    "outro_endereco": "O endereço do suporte DevSystem foi trocado.",
+}
+
+
+def _bloqueio_vinculo(motivo):
+    return {"estado": "bloqueado", "motivo": "sem_vinculo", "detalhe": motivo, "dias_atraso": 0,
+            "total_em_aberto": 0, "bloqueio_em": None, "liberado_ate": None, "cobrancas": [],
+            "mensagem": _MSG_VINCULO[motivo] + " Peça a chave à DevSystem e cole em "
+                        "Configurações → Suporte DevSystem para liberar o sistema."}
 
 
 def atualizar_situacao():
-    """Pergunta ao SysAdmin agora. Se não der, mantém a última resposta guardada."""
+    """Pergunta ao SysAdmin agora. Se não der, mantém a última resposta guardada
+    (ou bloqueia, se a ligação com um SysAdmin que já respondeu foi desfeita)."""
     try:
         url, token = _cfg()
-        if url and token:
-            dados = _chamar("GET", "/situacao")
-            if isinstance(dados, dict) and dados.get("estado") in ("em_dia", "aviso", "bloqueado"):
-                _guardar_situacao(dados)
-                _situacao.update(t=time.time(), dados=dados)
-                return dados
-        dados = _situacao_salva() or _EM_DIA
+        vinculo = _vinculo()
+        motivo = None
+        if not (url and token):
+            motivo = "sem_chave"
+        else:
+            try:
+                dados = _chamar("GET", "/situacao")
+            except ErroSuporte as e:
+                if e.status == 409:            # chave recusada (401) ou endereço inválido
+                    motivo = "chave_recusada" if url.startswith(("https://", "http://")) else "outro_endereco"
+                elif vinculo and url != vinculo["url"]:
+                    motivo = "outro_endereco"  # endereço novo que não responde
+                else:
+                    raise                      # painel fora do ar: vale a última situação
+            else:
+                if isinstance(dados, dict) and dados.get("estado") in ("em_dia", "aviso", "bloqueado"):
+                    _guardar_situacao(dados)
+                    _guardar_vinculo(url)
+                    _situacao.update(t=time.time(), dados=dados)
+                    return dados
+                if vinculo and url != vinculo["url"]:
+                    motivo = "outro_endereco"  # responde, mas não é o SysAdmin
+        if motivo and vinculo:
+            dados = _bloqueio_vinculo(motivo)
+        else:
+            dados = _situacao_salva() or _EM_DIA
     except ErroSuporte:
         dados = _situacao_salva() or _EM_DIA
     except Exception as e:

@@ -614,6 +614,8 @@
     };
     try {
       await API.post("/api/configuracoes", dados);
+      // A chave do suporte pode ter mudado: confere a situação na hora (libera ou bloqueia)
+      try { await window.SituacaoSistema?.atualizar(true); } catch (_) { /* segue */ }
       toast("Configurações salvas");
       setTimeout(() => location.reload(), 600);
     } catch (e) { toast(e.message, "error"); }

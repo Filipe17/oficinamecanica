@@ -118,6 +118,9 @@ def salvar():
         else:
             query("INSERT INTO configuracoes (chave, valor) VALUES (?,?)", (chave, valor), commit=True)
 
+    if "suporte_url" in d or "suporte_token" in d:
+        from api.suporte import verificar_logo
+        verificar_logo()
     registrar_log(session["user_id"], "salvar_configuracoes", "Configurações da empresa atualizadas")
     return jsonify({"ok": True})
 
@@ -465,6 +468,8 @@ def restaurar_backup(nome):
             user=p.username, password=p.password,
             dbname=p.path.lstrip("/"), connect_timeout=30,
         )
+        from api.suporte import ler_protegidas, repor_protegidas
+        protegidas = ler_protegidas()
         conn.autocommit = False
         cur = conn.cursor()
 
@@ -488,6 +493,7 @@ def restaurar_backup(nome):
         cur.execute("SET session_replication_role = 'origin';")
         conn.commit()
         cur.close(); conn.close()
+        repor_protegidas(protegidas)
 
         registrar_log(session["user_id"], "restaurar_backup",
                       f"arquivo={nome} backup_seguranca={Path(backup_seguranca).name}")
@@ -567,6 +573,8 @@ def restaurar_backup_upload():
             user=p.username, password=p.password,
             dbname=p.path.lstrip("/"), connect_timeout=30,
         )
+        from api.suporte import ler_protegidas, repor_protegidas
+        protegidas = ler_protegidas()
         conn.autocommit = False
         cur = conn.cursor()
         cur.execute("SET session_replication_role = 'replica';")
@@ -586,6 +594,7 @@ def restaurar_backup_upload():
         cur.execute("SET session_replication_role = 'origin';")
         conn.commit()
         cur.close(); conn.close()
+        repor_protegidas(protegidas)
         tmp.unlink(missing_ok=True)
 
         registrar_log(session["user_id"], "restaurar_backup_upload",

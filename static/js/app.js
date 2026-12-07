@@ -843,8 +843,10 @@ window.SituacaoSistema = {
     document.getElementById("situacao-faixa")?.remove();
     document.getElementById("situacao-bloqueio")?.remove();
     if (s.estado === "em_dia" || !s.estado) return;
-    const naTelaSuporte = location.pathname === "/sistema/suporte";
-    if (s.estado === "bloqueado" && !naTelaSuporte) return this.telaBloqueio();
+    const semVinculo = s.motivo === "sem_vinculo";
+    // Sem a chave, a saída é colar a chave em Configurações: essa tela fica aberta (com a faixa)
+    const liberada = semVinculo ? location.pathname === "/sistema/configuracoes" : location.pathname === "/sistema/suporte";
+    if (s.estado === "bloqueado" && !liberada) return this.telaBloqueio();
     const main = document.querySelector(".main");
     const conteudo = document.getElementById("conteudo");
     if (!main || !conteudo) return;
@@ -875,8 +877,11 @@ window.SituacaoSistema = {
         </div>
         ${this.htmlPagamento()}
         <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:20px">
+          ${s.motivo === "sem_vinculo" ? `
+          <a class="btn btn--primary" href="/sistema/configuracoes"><i class="fa-solid fa-gear"></i> Abrir Configurações</a>
+          <button class="btn btn--ghost" id="btn-ja-paguei" onclick="SituacaoSistema.jaPaguei()"><i class="fa-solid fa-rotate"></i> Verificar de novo</button>` : `
           <button class="btn btn--primary" id="btn-ja-paguei" onclick="SituacaoSistema.jaPaguei()"><i class="fa-solid fa-rotate"></i> Já paguei — verificar</button>
-          <a class="btn btn--ghost" href="/sistema/suporte"><i class="fa-solid fa-headset"></i> Falar com a DevSystem</a>
+          <a class="btn btn--ghost" href="/sistema/suporte"><i class="fa-solid fa-headset"></i> Falar com a DevSystem</a>`}
           <button class="btn btn--ghost" onclick="Layout.sair()"><i class="fa-solid fa-right-from-bracket"></i> Sair</button>
         </div>
       </div>`;
@@ -919,11 +924,17 @@ window.SituacaoSistema = {
 
   async jaPaguei() {
     const b = document.getElementById("btn-ja-paguei"), antes = this.dados && this.dados.estado;
+    this.motivoAntes = this.dados && this.dados.motivo;
     if (b) b.disabled = true;
     const s = await this.atualizar(true);
     if (b) b.disabled = false;
     if (!s) return toast("Não foi possível verificar agora. Tente de novo em instantes.", "error");
-    if (s.estado === "em_dia") { Modal.fechar(); toast("Pagamento confirmado. Obrigado!"); if (antes === "bloqueado") setTimeout(() => location.reload(), 800); }
+    if (s.estado === "em_dia") {
+      Modal.fechar();
+      toast(antes === "bloqueado" && this.motivoAntes === "sem_vinculo" ? "Ligação com a DevSystem restabelecida." : "Pagamento confirmado. Obrigado!");
+      if (antes === "bloqueado") setTimeout(() => location.reload(), 800);
+    }
+    else if (s.motivo === "sem_vinculo") toast("A chave do suporte ainda não foi aceita. Cole a chave certa em Configurações.", "warning");
     else toast("Ainda não consta o pagamento. A confirmação pode levar alguns minutos depois que a DevSystem receber.", "warning");
   },
 };
