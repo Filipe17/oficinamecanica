@@ -821,3 +821,120 @@ window.SuporteAviso = {
     return u;
   };
 })();
+
+/* Situação da mensalidade (vem do SysAdmin): faixa de aviso quando está
+   atrasada e tela de bloqueio quando o SysAdmin bloqueia o sistema. */
+window.SituacaoSistema = {
+  dados: null,
+  esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); },
+
+  async atualizar(verificar = false) {
+    if (!location.pathname.startsWith("/sistema/") || location.pathname.endsWith("/login")) return;
+    let s;
+    try { s = await API.get("/api/sistema/situacao" + (verificar ? "?verificar=1" : "")); } catch (_) { return; }
+    if (!s) return;
+    this.dados = s;
+    this.desenhar();
+    return s;
+  },
+
+  desenhar() {
+    const s = this.dados || {};
+    document.getElementById("situacao-faixa")?.remove();
+    document.getElementById("situacao-bloqueio")?.remove();
+    if (s.estado === "em_dia" || !s.estado) return;
+    const naTelaSuporte = location.pathname === "/sistema/suporte";
+    if (s.estado === "bloqueado" && !naTelaSuporte) return this.telaBloqueio();
+    const main = document.querySelector(".main");
+    const conteudo = document.getElementById("conteudo");
+    if (!main || !conteudo) return;
+    const bloq = s.estado === "bloqueado";
+    const faixa = document.createElement("div");
+    faixa.id = "situacao-faixa";
+    faixa.style.cssText = `display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 22px;font-size:14px;
+      background:var(${bloq ? "--danger-soft" : "--warning-soft"});color:var(${bloq ? "--danger" : "--warning"});
+      border-bottom:1px solid var(${bloq ? "--danger" : "--warning"})`;
+    faixa.innerHTML = `<i class="fa-solid ${bloq ? "fa-lock" : "fa-triangle-exclamation"}"></i>
+      <span style="flex:1;min-width:200px;color:var(--text)">${this.esc(s.mensagem)}</span>
+      ${s.cobrancas && s.cobrancas.length ? `<button class="btn btn--sm ${bloq ? "btn--danger" : "btn--accent"}" onclick="SituacaoSistema.comoPagar()">
+        <i class="fa-solid fa-qrcode"></i> Como pagar</button>` : ""}`;
+    main.insertBefore(faixa, conteudo);
+  },
+
+  telaBloqueio() {
+    const s = this.dados;
+    const div = document.createElement("div");
+    div.id = "situacao-bloqueio";
+    div.style.cssText = "position:fixed;inset:0;z-index:900;background:var(--bg);overflow:auto;display:flex;align-items:flex-start;justify-content:center;padding:40px 16px";
+    div.innerHTML = `
+      <div class="card" style="max-width:560px;width:100%;padding:28px">
+        <div style="text-align:center;margin-bottom:18px">
+          <div style="font-size:42px;color:var(--danger)"><i class="fa-solid fa-lock"></i></div>
+          <h2 style="margin:8px 0 6px">Sistema bloqueado</h2>
+          <p style="color:var(--muted);line-height:1.5">${this.esc(String(s.mensagem || "").replace(/^Sistema bloqueado:\s*/i, ""))}</p>
+        </div>
+        ${this.htmlPagamento()}
+        <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:20px">
+          <button class="btn btn--primary" id="btn-ja-paguei" onclick="SituacaoSistema.jaPaguei()"><i class="fa-solid fa-rotate"></i> Já paguei — verificar</button>
+          <a class="btn btn--ghost" href="/sistema/suporte"><i class="fa-solid fa-headset"></i> Falar com a DevSystem</a>
+          <button class="btn btn--ghost" onclick="Layout.sair()"><i class="fa-solid fa-right-from-bracket"></i> Sair</button>
+        </div>
+      </div>`;
+    document.body.appendChild(div);
+  },
+
+  htmlPagamento() {
+    const s = this.dados || {};
+    const lista = s.cobrancas || [];
+    if (!lista.length) return "";
+    return lista.map((c, i) => `
+      <div style="border:1px solid var(--border);border-radius:var(--radius-sm);padding:14px;margin-top:12px">
+        <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
+          <b>Mensalidade ${this.esc(c.referencia)}</b>
+          <span>${fmt.moeda(c.valor)} · venceu ${fmt.data(c.vencimento)}</span>
+        </div>
+        ${c.pix_copia_cola ? `
+          ${c.pix_qr && String(c.pix_qr).startsWith("data:image/svg+xml") ? `<div style="text-align:center;margin:12px 0">
+            <img src="${c.pix_qr}" alt="QR Code Pix" style="width:200px;height:200px;background:#fff;border-radius:8px"></div>` : ""}
+          <label style="font-size:12px;color:var(--muted)">Pix copia e cola</label>
+          <textarea id="pix-cc-${i}" rows="3" readonly style="width:100%;font-family:monospace;font-size:12px">${this.esc(c.pix_copia_cola)}</textarea>
+          <button class="btn btn--ghost btn--sm" style="margin-top:6px" onclick="SituacaoSistema.copiar(${i})"><i class="fa-regular fa-copy"></i> Copiar código</button>` : ""}
+        ${c.link_pagamento && /^https?:\/\//.test(c.link_pagamento) ? `<div style="margin-top:8px">
+          <a class="btn btn--ghost btn--sm" href="${this.esc(c.link_pagamento)}" target="_blank" rel="noopener"><i class="fa-solid fa-barcode"></i> Boleto ou cartão</a></div>` : ""}
+      </div>`).join("") + (s.pix && s.pix.chave ? `<p style="font-size:12px;color:var(--muted);margin-top:10px">
+        Chave Pix: <b>${this.esc(s.pix.chave)}</b>${s.pix.nome ? " — " + this.esc(s.pix.nome) : ""}</p>` : "");
+  },
+
+  comoPagar() {
+    Modal.abrir("Mensalidade do sistema", `<p style="color:var(--muted);margin-bottom:6px">${this.esc(this.dados.mensagem)}</p>${this.htmlPagamento()}`,
+      `<button class="btn btn--ghost" onclick="Modal.fechar()">Fechar</button>
+       <button class="btn btn--primary" onclick="SituacaoSistema.jaPaguei()"><i class="fa-solid fa-rotate"></i> Já paguei — verificar</button>`);
+  },
+
+  async copiar(i) {
+    const t = document.getElementById("pix-cc-" + i);
+    try { await navigator.clipboard.writeText(t.value); } catch (_) { t.select(); document.execCommand("copy"); }
+    toast("Código Pix copiado. Cole no app do seu banco.");
+  },
+
+  async jaPaguei() {
+    const b = document.getElementById("btn-ja-paguei"), antes = this.dados && this.dados.estado;
+    if (b) b.disabled = true;
+    const s = await this.atualizar(true);
+    if (b) b.disabled = false;
+    if (!s) return toast("Não foi possível verificar agora. Tente de novo em instantes.", "error");
+    if (s.estado === "em_dia") { Modal.fechar(); toast("Pagamento confirmado. Obrigado!"); if (antes === "bloqueado") setTimeout(() => location.reload(), 800); }
+    else toast("Ainda não consta o pagamento. A confirmação pode levar alguns minutos depois que a DevSystem receber.", "warning");
+  },
+};
+(function () {
+  const iniciarOriginal = Layout.iniciar.bind(Layout);
+  Layout.iniciar = async function (...args) {
+    const u = await iniciarOriginal(...args);
+    if (u) {
+      window.SituacaoSistema.atualizar();
+      setInterval(() => { if (document.visibilityState === "visible") window.SituacaoSistema.atualizar(); }, 300000);
+    }
+    return u;
+  };
+})();

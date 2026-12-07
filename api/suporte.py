@@ -10,6 +10,10 @@ este módulo só repassa os pedidos para lá, autenticado pela chave do cliente.
         suporte_token  chave de integração gerada no SysAdmin (fica mascarada)
 
 A chave nunca vai para o navegador: quem conversa com o SysAdmin é o servidor.
+
+Também consulta a situação da mensalidade (GET /api/integracao/situacao do
+SysAdmin): mostra aviso quando está atrasada e trava o sistema se o SysAdmin
+disser "bloqueado" (ver "Situação da mensalidade" abaixo).
 """
 import json
 import threading
@@ -180,6 +184,106 @@ def encerrar(chid):
         registrar_log(session["user_id"], "suporte_os_encerrada", f"OS #{chid}")
         return r
     return _resposta(enviar)
+
+
+# -------------------------------------------------------------------------
+# Situação da mensalidade (aviso e bloqueio por atraso)
+# -------------------------------------------------------------------------
+# O SysAdmin diz se a oficina está em dia, em aviso (mensalidade atrasada) ou
+# bloqueada. A consulta roda em segundo plano a cada 10 min; a última resposta
+# fica guardada em configurações e continua valendo por até 7 dias se o painel
+# não responder (depois disso o sistema volta a abrir normalmente).
+SITUACAO_INTERVALO = 600
+SITUACAO_VALIDADE = 7 * 86400
+_situacao = {"t": 0.0, "dados": None, "atualizando": False}
+_situacao_lock = threading.Lock()
+_EM_DIA = {"estado": "em_dia"}
+
+# Com o sistema bloqueado, só isto continua funcionando: entrar/sair, as
+# configurações, o suporte (para falar com a DevSystem) e a própria situação.
+_LIVRES = ("/api/login", "/api/logout", "/api/me", "/api/health", "/api/configuracoes",
+           "/api/sistema/situacao", "/api/esqueci-senha", "/api/suporte", "/api/push")
+
+
+def _situacao_salva():
+    linha = query("SELECT valor FROM configuracoes WHERE chave='suporte_situacao'", fetchone=True)
+    try:
+        s = json.loads((linha or {}).get("valor") or "null")
+    except Exception:
+        s = None
+    if not s or time.time() - float(s.get("t") or 0) > SITUACAO_VALIDADE:
+        return None
+    return s.get("dados")
+
+
+def _guardar_situacao(dados):
+    valor = json.dumps({"t": time.time(), "dados": dados})
+    if query("SELECT 1 AS x FROM configuracoes WHERE chave='suporte_situacao'", fetchone=True):
+        query("UPDATE configuracoes SET valor=? WHERE chave='suporte_situacao'", (valor,), commit=True)
+    else:
+        query("INSERT INTO configuracoes (chave, valor) VALUES (?,?)", ("suporte_situacao", valor), commit=True)
+
+
+def atualizar_situacao():
+    """Pergunta ao SysAdmin agora. Se não der, mantém a última resposta guardada."""
+    try:
+        url, token = _cfg()
+        if url and token:
+            dados = _chamar("GET", "/situacao")
+            if isinstance(dados, dict) and dados.get("estado") in ("em_dia", "aviso", "bloqueado"):
+                _guardar_situacao(dados)
+                _situacao.update(t=time.time(), dados=dados)
+                return dados
+        dados = _situacao_salva() or _EM_DIA
+    except ErroSuporte:
+        dados = _situacao_salva() or _EM_DIA
+    except Exception as e:
+        print(f"[SUPORTE] Erro ao consultar a situação: {e}")
+        dados = _situacao.get("dados") or _EM_DIA
+    _situacao.update(t=time.time(), dados=dados)
+    return dados
+
+
+def situacao_atual():
+    """Situação em memória; se estiver velha, atualiza em segundo plano (sem segurar a tela)."""
+    agora = time.time()
+    if _situacao["dados"] is None:
+        try:
+            _situacao.update(t=0.0, dados=_situacao_salva() or _EM_DIA)
+        except Exception:
+            return _EM_DIA
+    if agora - _situacao["t"] > SITUACAO_INTERVALO:
+        with _situacao_lock:
+            if not _situacao["atualizando"]:
+                _situacao["atualizando"] = True
+
+                def _rodar():
+                    try:
+                        atualizar_situacao()
+                    finally:
+                        _situacao["atualizando"] = False
+                threading.Thread(target=_rodar, daemon=True, name="suporte-situacao").start()
+    return _situacao["dados"]
+
+
+@suporte_bp.route("/api/sistema/situacao", methods=["GET"])
+@login_obrigatorio
+def rota_situacao():
+    """Aviso/bloqueio para a tela. ?verificar=1 pergunta ao SysAdmin na hora (botão "Já paguei")."""
+    dados = atualizar_situacao() if request.args.get("verificar") == "1" else situacao_atual()
+    return jsonify(dados)
+
+
+@suporte_bp.before_app_request
+def _trava_bloqueio():
+    """Com o sistema bloqueado, as ações (API) respondem 423; as telas mostram o aviso de bloqueio."""
+    p = request.path
+    if not p.startswith("/api/") or any(p == x or p.startswith(x + "/") for x in _LIVRES):
+        return None
+    s = situacao_atual()
+    if s.get("estado") != "bloqueado":
+        return None
+    return jsonify({"erro": s.get("mensagem") or "Sistema bloqueado. Fale com a DevSystem.", "bloqueado": True}), 423
 
 
 # -------------------------------------------------------------------------
