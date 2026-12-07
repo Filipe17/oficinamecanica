@@ -34,6 +34,25 @@ Acesse **http://localhost:5000** — login de teste: **`admin` / `admin123`**
 
 Perfis de acesso: administrador · gerente · mecanico · atendente · financeiro · caixa.
 
+## Testes automáticos
+
+```bash
+pip install pytest
+python -m pytest
+```
+
+Os testes usam um banco SQLite **temporário**, criado do zero e apagado no fim: o `database/banco.db`
+e o PostgreSQL de produção não são tocados. O SysAdmin é simulado por um servidor local (sem internet).
+
+| Arquivo | Assunto |
+|---------|---------|
+| `tests/test_situacao.py` | Mensalidade: aviso, bloqueio (423), rotas que continuam livres, SysAdmin fora do ar (7 dias) e o vínculo da chave (apagar/trocar a chave ou o endereço trava) |
+| `tests/test_suporte.py` | Suporte ao Sistema: status, abrir/responder/encerrar OS, resumo do menu e erros do painel |
+
+Rode antes de publicar mudanças em `api/suporte.py` ou na tela de bloqueio (`static/js/app.js`).
+Mudanças na API de integração precisam combinar com o SysAdmin, que tem os testes do outro lado
+(`tests/test_integracao_contrato.py` de lá).
+
 ## Estrutura
 
 ```
@@ -50,6 +69,7 @@ Perfis de acesso: administrador · gerente · mecanico · atendente · financeir
 ├── static/css, static/js  # Estilos e scripts de cada tela (app.js = base comum)
 ├── static/modelos/        # Modelos para download (ex.: planilha XML de produtos)
 ├── scripts/sql/           # Scripts SQL de manutenção, rodados à mão (ver LEIA-ME)
+├── tests/                 # Testes automáticos (pytest)
 └── melhorias_futuras.md   # Roadmap com o status de cada melhoria
 ```
 

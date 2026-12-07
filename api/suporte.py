@@ -15,6 +15,7 @@ Também consulta a situação da mensalidade (GET /api/integracao/situacao do
 SysAdmin): mostra aviso quando está atrasada e trava o sistema se o SysAdmin
 disser "bloqueado" (ver "Situação da mensalidade" abaixo).
 """
+import http.client
 import json
 import threading
 import time
@@ -68,8 +69,10 @@ def _chamar(metodo, caminho, corpo=None):
         if e.code == 401:
             raise ErroSuporte("A chave do suporte não foi aceita. Confira em Configurações → Suporte DevSystem.", 409)
         raise ErroSuporte(msg or f"O suporte respondeu com erro ({e.code}).", e.code if e.code < 500 else 502)
-    except (urllib.error.URLError, TimeoutError, OSError):
+    except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException):
         raise ErroSuporte("Não foi possível falar com o suporte agora. Tente de novo em instantes.", 503)
+    except ValueError:  # respondeu algo que não é JSON (página de erro de um proxy, endereço errado...)
+        raise ErroSuporte("O endereço do suporte não respondeu como o painel da DevSystem.", 502)
 
 
 def _lista(max_idade=60):
